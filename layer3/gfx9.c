@@ -120,10 +120,11 @@ void __cdecl h2n_mouse_wheel(void);
 void __cdecl h2n_mouse_captured(int on);
 int __cdecl h2n_mouse_wanted(void);
 int __cdecl h2n_km_player(void);
+int __cdecl h2n_fc_holds_mouse(void);             /* (interp.c) the theatre's free camera flies: the mouse is its */
 static int g_mouse_held, g_mouse_raw_ok;
 static void mouse_capture(void)
 {
-	int want = g_window && !g_closed && g_mouse_raw_ok && GetForegroundWindow() == g_window && h2n_km_player() && h2n_mouse_wanted();
+	int want = g_window && !g_closed && g_mouse_raw_ok && GetForegroundWindow() == g_window && ((h2n_km_player() && h2n_mouse_wanted()) || h2n_fc_holds_mouse());
 	if (want)
 	{
 		RECT r;
@@ -3217,6 +3218,24 @@ static int text_blit_glyph(unsigned char *big, unsigned w4, unsigned h4, ttf_fac
 typedef struct icon_font { unsigned char *data; unsigned size, missing; } icon_font;
 static icon_font g_icon_fonts[3];
 static int g_icon_fonts_tried;
+static unsigned icon_decode(const unsigned char *src, unsigned size, unsigned *out, unsigned n);
+/* the mean brightness (0..45) of a glyph's solid pixels, -1 if it has none */
+static int icon_brightness(const icon_font *f, unsigned ch)
+{
+	unsigned index, offset, n, k, *px, sum = 0, count = 0;
+	unsigned short packed;
+	short w, h;
+	memcpy(&index, f->data + 0x400 + ch * 4, 4);
+	if (index == f->missing || 0x40400u + (index + 1) * 16u > f->size) return -1;
+	memcpy(&packed, f->data + 0x40400 + index * 16 + 2, 2); memcpy(&w, f->data + 0x40400 + index * 16 + 4, 2); memcpy(&h, f->data + 0x40400 + index * 16 + 6, 2); memcpy(&offset, f->data + 0x40400 + index * 16 + 12, 4);
+	if (w <= 0 || h <= 0 || offset >= f->size || packed > f->size - offset) return -1;
+	n = (unsigned)w * (unsigned)h;
+	if (!(px = (unsigned *)malloc((size_t)n * 4))) return -1;
+	if (icon_decode(f->data + offset, packed, px, n) == n)
+		for (k = 0; k < n; k++) if ((px[k] >> 24) >= 204) { sum += (px[k] & 255) + ((px[k] >> 8) & 255) + ((px[k] >> 16) & 255); count++; }
+	free(px);
+	return count ? (int)(sum * 45u / (count * 765u)) : -1;
+}
 static void icon_fonts_load(void)
 {
 	static const char *names[3] = { "conduit-12", "conduit-13", "conduit-9" };
@@ -3241,6 +3260,21 @@ static void icon_fonts_load(void)
 			else { free(g_icon_fonts[i].data); g_icon_fonts[i].data = NULL; }
 		}
 		fclose(f);
+	}
+	for (i = 0; i < 3; i++)
+	{	/* the game's text: "black-button" is U+E104, "white-button" U+E105 (user_interface_text_parser.cpp), and the game's
+		   own fonts draw them so; a 2x set with the two pictures the other way round (its conduit-13) is put right here */
+		icon_font *f = &g_icon_fonts[i];
+		int black, white;
+		if (!f->size) continue;
+		black = icon_brightness(f, 0xe104); white = icon_brightness(f, 0xe105);
+		if (black >= 0 && white >= 0 && black > white)
+		{
+			unsigned a, b;
+			memcpy(&a, f->data + 0x400 + 0xe104 * 4, 4); memcpy(&b, f->data + 0x400 + 0xe105 * 4, 4);
+			memcpy(f->data + 0x400 + 0xe104 * 4, &b, 4); memcpy(f->data + 0x400 + 0xe105 * 4, &a, 4);
+			note("hi-res icons: %s has the Black and White buttons' pictures swapped (U+E104 / U+E105): put right", names[i]);
+		}
 	}
 	for (i = 0; i < 3 && !g_icon_fonts[i].size; i++) {}
 	note("hi-res icons: %s", i < 3 ? "2x icon fonts loaded from .\\h2classic\\hud_hires\\fonts\\icons" : "no icon fonts (icons are smoothed instead)");
@@ -3918,7 +3952,7 @@ static void upload_streamed(texture_entry *e, const gx_texture *t)
 	EnterCriticalSection(&g_tj_lock);
 	g_tj_queue[g_tj_tail % TEX_JOBS] = slot; g_tj_tail++;
 	LeaveCriticalSection(&g_tj_lock);
-	ReleaseSemaphore(g_tj_sem, 1, NULL);
+	{ BOOL __stdcall layer_release(HANDLE, LONG, LONG *) __asm__("_ReleaseSemaphore@12"); layer_release(g_tj_sem, 1, NULL); }   /* (timing.c's stand-in: Windows' own for this one) */
 	InterlockedIncrement(&g_tj_queued);
 }
 
@@ -5120,7 +5154,7 @@ static void gx_scene_end_now(void)
 	g_scene_on = 0; g_scene_color = NULL; g_scene_depth = NULL;
 }
 /* the game's function_13680 (unknown_01cf50.cpp: void __fastcall function_13680(bool)) and the call that stands in it */
-extern void __fastcall h2n_real_13680(int enabled) __asm__("?function_13680@@YIX_N@Z");
+extern void __fastcall h2n_real_13680(int enabled) __asm__("?render_view_draw_scene@@YIX_N@Z");
 static int rt_recording(void);
 static void rt_scene(int begin);
 void __fastcall h2n_scene_13680(int enabled)
@@ -5715,6 +5749,7 @@ static void gx_visibility_end_inner(unsigned index)
 	g_visibility[index].query = g_query_open; g_visibility[index].state = 1;
 	g_query_open = NULL;
 }
+int h2n_async_step(void);
 static int gx_visibility_result_inner(unsigned index, unsigned *pixels);
 static int gx_visibility_result_now(unsigned index, unsigned *pixels)
 {
@@ -5732,6 +5767,14 @@ static int gx_visibility_result_inner(unsigned index, unsigned *pixels)
 	if (g_visibility[index].state == 1)
 	{
 		hr = g_visibility[index].query ? IDirect3DQuery9_GetData(g_visibility[index].query, &count, sizeof(count), D3DGETDATA_FLUSH) : E_FAIL;
+		if (hr == S_FALSE && h2n_async_step())               /* (record/replay: the answer waited for - when it comes may not change what the game does) */
+		{
+			static unsigned late;
+			LARGE_INTEGER f, now, until;
+			QueryPerformanceFrequency(&f); QueryPerformanceCounter(&until); until.QuadPart += f.QuadPart / 10;     /* (at most 100 ms) */
+			while (hr == S_FALSE && QueryPerformanceCounter(&now) && now.QuadPart < until.QuadPart) { YieldProcessor(); hr = IDirect3DQuery9_GetData(g_visibility[index].query, &count, sizeof(count), D3DGETDATA_FLUSH); }
+			if (hr == S_FALSE && late++ < 5) h2n_log("       visibility test: number %u still not answered after 100 ms of waiting (a replay may part here)\n", index);
+		}
 		if (hr == S_FALSE) return 0;                         /* the graphics card has not got that far */
 		if (FAILED(hr)) count = 0;
 		if (g_visibility[index].query) { query_put_back(g_visibility[index].query); g_visibility[index].query = NULL; }
@@ -5855,14 +5898,10 @@ void gx_frame_counts(unsigned *draws, unsigned *skipped, unsigned *uploads)
  * put back afterwards (a state block, and the target and depth surfaces, which a state block does not hold). */
 static int g_fps_wanted = -1;                 /* the FPS counter (H2N_FPS; s10u: settable while the game runs) */
 static IDirect3DStateBlock9 *g_fps_block;
+static void dots_text(const char *text, int right);
 static void fps_overlay(void)
 {
-	static const unsigned short glyph[10] = { 0x7b6f, 0x2c97, 0x73e7, 0x73cf, 0x5bc9, 0x79cf, 0x79ef, 0x7249, 0x7bef, 0x7bcf };  /* 3x5, row by row */
 	static DWORD start, frames, shown;
-	struct dot { float x, y, z, rhw; DWORD colour; } v[6 * 96];
-	IDirect3DSurface9 *back = NULL, *target = NULL, *depth = NULL;
-	unsigned n = 0, digits;
-	float d, x0, y0;
 	char text[12];
 	DWORD now = GetTickCount();
 	if (g_fps_wanted < 0) g_fps_wanted = h2n_env_int("H2N_FPS", 0) ? 1 : 0;
@@ -5870,22 +5909,387 @@ static void fps_overlay(void)
 	frames++;
 	if (!start) start = now;
 	if (now - start >= 500) { shown = (DWORD)(frames * 1000.0 / (now - start) + 0.5); frames = 0; start = now; }
-	if (!g_fps_block && FAILED(IDirect3DDevice9_CreateStateBlock(g_device, D3DSBT_ALL, &g_fps_block))) { g_fps_wanted = 0; h2n_log("       picture: H2N_FPS: no state block, no counter\n"); return; }
 	snprintf(text, sizeof(text), "%lu", (unsigned long)(shown > 99999 ? 99999 : shown));
-	digits = (unsigned)strlen(text);
+	dots_text(text, 0);
+}
+/* (theatre, timing.c) a replay paused, slowed or hurried: "||", "1/2", "4x", ">>" in the top right corner */
+const char *__cdecl h2n_theatre_label(void);
+static int theatre_bar(void);
+static void theatre_overlay(void)
+{
+	const char *label;
+	if (!g_device) return;
+	if (theatre_bar() == 1) return;              /* (the timeline shows the speed itself) */
+	label = h2n_theatre_label();
+	if (label) dots_text(label, 1);
+}
+/* ---- (theatre) the timeline: a panel along the picture's bottom while a film plays - the play state and speed, the
+ * mission, the time and the film's length, a track with where it is (and where a seek goes), and the controls' hints (the
+ * controller's, or the keyboard's when that was used last). Shown, while it is on (Start / H; PC Options' Theatre Timeline), when paused, seeking, or for 4 s
+ * after a control is used (timing.c h2n_theatre_bar). Text from an atlas of ASCII baked once from the game's own font
+ * (Conduit, hud_hires\fonts; Segoe UI if it is not there), drawn on the window's picture as dots_text does. ---- */
+int __cdecl h2n_theatre_bar(int *tick, int *paused, const char **speed, int *keyboard, const char **notice);   /* timing.c */
+int __cdecl h2n_film_info(const char **map, int *diff);                                  /* input.c */
+int __cdecl h2n_seek_goal(void);                                                         /* input.c */
+const char *__cdecl h2n_mission_name(const char *map);                                   /* pcopts.c */
+#define TB_W 1024
+#define TB_H 512
+#define TB_PX 64.0f
+static IDirect3DTexture9 *g_tb_tex;
+static stbtt_bakedchar g_tb_chars[95];
+static float g_tb_white[2];                       /* (a solid block's texel, for the panel and the track) */
+static unsigned char *g_tb_font;
+static int g_tb_failed;
+/* the controller's buttons: the game's own glyphs (its fonts' U+E100-E111: A B X Y, Black, White, the triggers, the d-pad,
+   Start, Back, the sticks), from the 2x icon font when there is one (hud_hires\fonts\icons, as the HUD's text takes
+   them), else the game's own conduit-13 (h2classic\Z\fonts); PlayStation icons (padicons.c) when those are the set shown */
+#define TB_ICONS 18
+static struct { float u0, v0, u1, v1, aspect; int ok; } g_tb_icon[TB_ICONS];
+static int g_tb_icon_set = -1;
+int h2n_pad_icon_draw(unsigned ch, unsigned char *dst, unsigned stride, int gw, int gh, int scale);   /* padicons.c */
+/* character ch of a font file in the game's format, decoded (BGRA, caller frees), or NULL */
+static unsigned *tb_font_glyph(const unsigned char *d, unsigned size, unsigned ch, int *w_out, int *h_out)
+{
+	unsigned missing, index, offset, n;
+	unsigned short packed;
+	short w, h;
+	unsigned *out;
+	if (!d || size < 0x40400) return NULL;
+	memcpy(&missing, d + 0x400, 4); memcpy(&index, d + 0x400 + ch * 4, 4);
+	if (index == missing || 0x40400u + (index + 1) * 16u > size) return NULL;
+	memcpy(&packed, d + 0x40400 + index * 16 + 2, 2); memcpy(&w, d + 0x40400 + index * 16 + 4, 2); memcpy(&h, d + 0x40400 + index * 16 + 6, 2); memcpy(&offset, d + 0x40400 + index * 16 + 12, 4);
+	if (w <= 0 || h <= 0 || w > 128 || h > 64 || offset >= size || packed > size - offset) return NULL;
+	n = (unsigned)w * (unsigned)h;
+	if (!(out = (unsigned *)malloc((size_t)n * 4))) return NULL;
+	if (icon_decode(d + offset, packed, out, n) != n) { free(out); return NULL; }
+	*w_out = w; *h_out = h;
+	return out;
+}
+/* the icons into the atlas's bottom rows (from y0), each in a slot of its own */
+static void tb_icons_build(unsigned char *base, int pitch, int y0)
+{
+	static unsigned char *game_font; static unsigned game_size; static int game_tried;
+	int k, x = 16, ps = h2n_pad_icon_set() == 1, from_2x = 0;
+	icon_fonts_load();
+	if (!game_tried) { game_tried = 1; game_font = text_read_file(".\\h2classic\\Z\\fonts\\conduit-13", &game_size); }
+	for (k = 0; k < TB_ICONS; k++)
+	{
+		unsigned ch = 0xe100u + (unsigned)k, *px = NULL;
+		int w = 0, h = 0, gw = 0, gh = 0, y;
+		unsigned *g1 = tb_font_glyph(game_font, game_size, ch, &gw, &gh);   /* (the game's 1x cell: its size) */
+		g_tb_icon[k].ok = 0;
+		if (g_icon_fonts[1].size && (px = tb_font_glyph(g_icon_fonts[1].data, g_icon_fonts[1].size, ch, &w, &h)) != NULL) from_2x = 1;
+		else if (g1) { px = g1; g1 = NULL; w = gw; h = gh; }
+		if (g1) free(g1);
+		if (!px || x + w + 4 > TB_W || y0 + h > TB_H - 10) { free(px); continue; }
+		for (y = 0; y < h; y++) memcpy(base + (y0 + y) * pitch + x * 4, px + y * w, (size_t)w * 4);
+		free(px);
+		if (ps && gw > 0 && gh > 0 && w % gw == 0 && h / gh == w / gw)
+		{	/* PlayStation: drawn over the game's cells as padicons draws them in the text (the d-pad and sticks: the game's) */
+			h2n_pad_icon_draw(ch, base + y0 * pitch + x * 4, (unsigned)pitch, gw, gh, w / gw);
+		}
+		g_tb_icon[k].u0 = (float)x / TB_W; g_tb_icon[k].v0 = (float)y0 / TB_H;
+		g_tb_icon[k].u1 = (float)(x + w) / TB_W; g_tb_icon[k].v1 = (float)(y0 + h) / TB_H;
+		g_tb_icon[k].aspect = (float)w / (float)h; g_tb_icon[k].ok = 1;
+		x += w + 4;
+	}
+	g_tb_icon_set = ps;
+	h2n_log("       theatre: the timeline's button icons from %s%s\n", from_2x ? "the 2x icon font (hud_hires\\fonts\\icons)" : "the game's font (Z\\fonts\\conduit-13)", ps ? ", PlayStation's drawn over them" : "");
+}
+typedef struct tb_vertex { float x, y, z, rhw; DWORD colour; float u, v; } tb_vertex;
+static tb_vertex g_tb_v[6 * 600];
+static unsigned g_tb_n;
+static int tb_atlas(void)
+{
+	unsigned char *bits;
+	D3DLOCKED_RECT lr;
+	int rows, x, y;
+	if (g_tb_tex && g_tb_icon_set != (h2n_pad_icon_set() == 1)) { IDirect3DTexture9_Release(g_tb_tex); g_tb_tex = NULL; g_tb_failed = 0; }   /* (the icon set changed: made again) */
+	if (g_tb_tex) return 1;
+	if (g_tb_failed) return 0;
+	g_tb_failed = 1;
+	if (!g_tb_font)
+	{
+		unsigned size = 0;
+		char path[MAX_PATH];
+		g_tb_font = text_read_file(".\\h2classic\\hud_hires\\fonts\\conduit.otf", &size);
+		if (!g_tb_font) { GetWindowsDirectoryA(path, sizeof(path)); strncat(path, "\\Fonts\\segoeui.ttf", sizeof(path) - strlen(path) - 1); g_tb_font = text_read_file(path, &size); }
+		if (!g_tb_font) { h2n_log("       theatre: no font for the timeline (conduit.otf, segoeui.ttf): none drawn\n"); return 0; }
+	}
+	if (!(bits = (unsigned char *)calloc(TB_W, TB_H))) return 0;
+	rows = stbtt_BakeFontBitmap(g_tb_font, stbtt_GetFontOffsetForIndex(g_tb_font, 0), TB_PX, bits, TB_W, TB_H, 32, 95, g_tb_chars);
+	if (rows <= 0 || rows > TB_H - 52) { free(bits); h2n_log("       theatre: the timeline's font did not fit its atlas: none drawn\n"); return 0; }
+	for (y = TB_H - 8; y < TB_H; y++) for (x = 0; x < 8; x++) bits[y * TB_W + x] = 255;
+	g_tb_white[0] = 4.0f / TB_W; g_tb_white[1] = (TB_H - 4.0f) / TB_H;
+	if (FAILED(IDirect3DDevice9_CreateTexture(g_device, TB_W, TB_H, 1, g_ex ? D3DUSAGE_DYNAMIC : 0, D3DFMT_A8R8G8B8, g_ex ? D3DPOOL_DEFAULT : D3DPOOL_MANAGED, &g_tb_tex, NULL)))
+	{ g_tb_tex = NULL; free(bits); h2n_log("       theatre: the timeline's texture could not be made: none drawn\n"); return 0; }
+	if (SUCCEEDED(IDirect3DTexture9_LockRect(g_tb_tex, 0, &lr, NULL, g_ex ? D3DLOCK_DISCARD : 0)))
+	{
+		for (y = 0; y < TB_H; y++)
+		{
+			DWORD *row = (DWORD *)((unsigned char *)lr.pBits + y * lr.Pitch);
+			for (x = 0; x < TB_W; x++) row[x] = ((DWORD)bits[y * TB_W + x] << 24) | 0xffffffu;
+		}
+		tb_icons_build((unsigned char *)lr.pBits, lr.Pitch, TB_H - 50);
+		IDirect3DTexture9_UnlockRect(g_tb_tex, 0);
+	}
+	free(bits);
+	g_tb_failed = 0;
+	return 1;
+}
+static void tb_quad(float l, float t, float r, float b, DWORD c, float u0, float v0, float u1, float v1)
+{
+	tb_vertex q[6] = { { l, t, 0, 1, c, u0, v0 }, { r, t, 0, 1, c, u1, v0 }, { l, b, 0, 1, c, u0, v1 }, { r, t, 0, 1, c, u1, v0 }, { r, b, 0, 1, c, u1, v1 }, { l, b, 0, 1, c, u0, v1 } };
+	if (g_tb_n + 6 > sizeof(g_tb_v) / sizeof(g_tb_v[0])) return;
+	memcpy(g_tb_v + g_tb_n, q, sizeof(q)); g_tb_n += 6;
+}
+static void tb_rect(float l, float t, float r, float b, DWORD c) { tb_quad(l, t, r, b, c, g_tb_white[0], g_tb_white[1], g_tb_white[0], g_tb_white[1]); }
+static void tb_tri(float x0, float y0, float x1, float y1, float x2, float y2, DWORD c)
+{
+	tb_vertex q[3] = { { x0, y0, 0, 1, c, g_tb_white[0], g_tb_white[1] }, { x1, y1, 0, 1, c, g_tb_white[0], g_tb_white[1] }, { x2, y2, 0, 1, c, g_tb_white[0], g_tb_white[1] } };
+	if (g_tb_n + 3 > sizeof(g_tb_v) / sizeof(g_tb_v[0])) return;
+	memcpy(g_tb_v + g_tb_n, q, sizeof(q)); g_tb_n += 3;
+}
+static float tb_width(const char *text, float size)
+{
+	float w = 0.0f;
+	for (; *text; text++) if (*text >= 32 && *text < 127) w += g_tb_chars[*text - 32].xadvance;
+	return w * size / TB_PX;
+}
+/* text with its baseline at y, from x; the width taken back */
+static float tb_text(float x, float y, const char *text, float size, DWORD c)
+{
+	float k = size / TB_PX, px = 0.0f, py = 0.0f;
+	for (; *text; text++)
+	{
+		stbtt_aligned_quad q;
+		if (*text < 32 || *text >= 127) continue;
+		stbtt_GetBakedQuad(g_tb_chars, TB_W, TB_H, *text - 32, &px, &py, &q, 1);
+		if (q.x1 > q.x0) tb_quad(x + q.x0 * k, y + q.y0 * k, x + q.x1 * k, y + q.y1 * k, c, q.s0, q.t0, q.s1, q.t1);
+	}
+	return px * k;
+}
+/* a button's tag (its name on a coloured block) and what it does; the width taken */
+static float tb_hint(float x, float y, float size, const char *button, const char *does, int draw)
+{
+	static const struct { const char *tag; signed char icons[3]; } k_icons[] = {
+		{ "A", { 0, -1 } }, { "X", { 2, -1 } }, { "Y", { 3, -1 } }, { "LB RB", { 5, 4, -1 } }, { "LT RT", { 6, 7, -1 } }, { "D-pad", { 8, 9, -1 } },
+		{ "D-pad >", { 11, -1 } }, { "Start", { 12, -1 } }, { "Back", { 13, -1 } }, { "L stick", { 14, -1 } }, { "R stick", { 15, -1 } } };
+	DWORD fill = 0xff505860u, ink = 0xffffffffu;
+	unsigned t;
+	for (t = 0; t < sizeof(k_icons) / sizeof(k_icons[0]); t++)
+		if (!strcmp(button, k_icons[t].tag))
+		{	/* the game's own button pictures, the text's height and a little more */
+			float ih = size * 1.25f, w = 0.0f;
+			int i, all = 1;
+			for (i = 0; k_icons[t].icons[i] >= 0; i++) all &= g_tb_icon[k_icons[t].icons[i]].ok;
+			if (!all) break;
+			for (i = 0; k_icons[t].icons[i] >= 0; i++)
+			{
+				int k = k_icons[t].icons[i];
+				float iw = ih * g_tb_icon[k].aspect;
+				if (draw) tb_quad(x + w, y - size * 0.98f, x + w + iw, y - size * 0.98f + ih, 0xffffffffu, g_tb_icon[k].u0, g_tb_icon[k].v0, g_tb_icon[k].u1, g_tb_icon[k].v1);
+				w += iw + size * 0.12f;
+			}
+			w += size * 0.25f;
+			if (draw) tb_text(x + w, y, does, size, 0xffd8dde4u);
+			return w + tb_width(does, size) + size * 1.3f;
+		}
+	float pad = size * 0.3f, bw = tb_width(button, size) + pad * 2, w;
+	if (!strcmp(button, "A")) fill = 0xff2e9e3eu;
+	else if (!strcmp(button, "B")) fill = 0xffc83232u;
+	else if (!strcmp(button, "X")) fill = 0xff2f62d0u;
+	else if (!strcmp(button, "Y")) { fill = 0xffe0b820u; ink = 0xff101010u; }
+	if (bw < size * 1.1f) bw = size * 1.1f;
+	if (draw)
+	{
+		tb_rect(x, y - size * 0.95f, x + bw, y + size * 0.3f, fill);
+		tb_text(x + (bw - tb_width(button, size)) * 0.5f, y, button, size, ink);
+	}
+	w = bw + size * 0.35f;
+	if (draw) tb_text(x + w, y, does, size, 0xffd8dde4u);
+	return w + tb_width(does, size) + size * 1.3f;
+}
+static void tb_clock(char *out, size_t n, int ticks)
+{
+	int s = ticks > 0 ? ticks / 30 : 0;
+	if (s >= 3600) snprintf(out, n, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60);
+	else snprintf(out, n, "%d:%02d", s / 60, s % 60);
+}
+static int theatre_bar(void)
+{
+	static const char *const diffs[4] = { "Easy", "Normal", "Heroic", "Legendary" };
+	static const char *const pad_hints[][2] = { { "A", "Play / Pause" }, { "D-pad", "Speed" }, { "X", "Normal" }, { "LB RB", "-30 s / +30 s" }, { "Y", "Free camera" }, { "Start", "Hide" }, { "Back", "Exit" } };
+	static const char *const pad_paused[2] = { "D-pad >", "Step" };
+	static const char *const pad_free[][2] = { { "L stick", "Fly" }, { "R stick", "Look" }, { "LT RT", "Down / Up" }, { "L stick", "Click: Faster" } };
+	static const char *const key_hints[][2] = { { "Space", "Play / Pause" }, { "[ ]", "Speed" }, { "Backspace", "Normal" }, { "Left Right", "-30 s / +30 s" }, { "Home", "Start" }, { "F", "Free camera" }, { "H", "Hide" }, { "Esc", "Exit" } };
+	static const char *const key_paused[2] = { ".", "Step" };
+	static const char *const key_free[][2] = { { "W A S D", "Fly" }, { "Mouse", "Look" }, { "Q E", "Down / Up" }, { "Shift", "Faster" } };
+	int tick, paused, keyboard, end, diff = -1, goal, k, free_cam = h2n_fc_holds_mouse(), what;
+	const char *speed, *map = NULL, *mission, *notice = NULL;
+	char left[64], title[96], right[48], a[24], b[24];
+	float W, H, L, T, u, x0, x1, top, big, small, y, x, track_l, track_r, f, hw;
+	IDirect3DSurface9 *back = NULL, *target = NULL, *depth = NULL;
+	if (!(what = h2n_theatre_bar(&tick, &paused, &speed, &keyboard, &notice)) || !tb_atlas()) return 0;
+	end = h2n_film_info(&map, &diff);
+	goal = h2n_seek_goal();
+	W = (float)(g_new_window ? g_picture_rect.right - g_picture_rect.left : (LONG)g_window_width);
+	H = (float)(g_new_window ? g_picture_rect.bottom - g_picture_rect.top : (LONG)g_window_height);
+	L = g_new_window ? (float)g_picture_rect.left : 0.0f; T = g_new_window ? (float)g_picture_rect.top : 0.0f;
+	if (W < 64 || H < 64) return 0;
+	u = H / 100.0f;
+	x0 = L + 4 * u; x1 = L + W - 4 * u;
+	big = 3.0f * u; small = 2.2f * u;
+	g_tb_n = 0;
+	if (notice)
+	{	/* the timeline's mode, just changed: in the top right corner */
+		float nw = tb_width(notice, big) + 3 * u;
+		tb_rect(x1 - nw, T + 4 * u, x1, T + 9.5f * u, 0xa0000000u);
+		tb_text(x1 - nw + 1.5f * u, T + 7.8f * u, notice, big, 0xffffffffu);
+	}
+	if (what != 1) goto draw;
+	/* the hints: the controls for what is being used (the free camera's on a row of their own), in as many rows as the
+	   panel's width needs */
+	const char *list[16][2];
+	int n = 0, row_of[16], rows = 1;
+	float row_w[4] = { 0, 0, 0, 0 };
+	if (keyboard) { for (k = 0; k < 8; k++) { list[n][0] = key_hints[k][0]; list[n++][1] = key_hints[k][1]; } if (paused) { list[n][0] = key_paused[0]; list[n++][1] = key_paused[1]; } }
+	else { for (k = 0; k < 7; k++) { list[n][0] = pad_hints[k][0]; list[n++][1] = pad_hints[k][1]; } if (paused) { list[n][0] = pad_paused[0]; list[n++][1] = pad_paused[1]; } }
+	hw = x1 - x0 - 4 * u;
+	{
+		int first_free = n;
+		if (free_cam) for (k = 0; k < 4 && n < 16; k++) { list[n][0] = keyboard ? key_free[k][0] : pad_free[k][0]; list[n++][1] = keyboard ? key_free[k][1] : pad_free[k][1]; }
+		for (k = 0; k < n; k++)
+		{
+			float w = tb_hint(0, 0, small, list[k][0], list[k][1], 0);
+			int r = rows - 1;
+			if ((k == first_free || row_w[r] + w > hw) && row_w[r] > 0 && rows < 4) r = rows++;
+			row_of[k] = r; row_w[r] += w;
+		}
+	}
+	top = T + H - 4 * u - 10.4f * u - rows * 3.6f * u;
+	tb_rect(x0, top, x1, T + H - 4 * u, 0xa0000000u);
+	/* the first row: the state and speed; the mission; the time */
+	y = top + 4.2f * u;
+	if (paused) { tb_rect(x0 + 2 * u, y - big * 0.75f, x0 + 2.6f * u, y, 0xffffffffu); tb_rect(x0 + 3.2f * u, y - big * 0.75f, x0 + 3.8f * u, y, 0xffffffffu); }
+	else tb_tri(x0 + 2 * u, y - big * 0.8f, x0 + 2 * u, y, x0 + 3.8f * u, y - big * 0.4f, 0xffffffffu);
+	snprintf(left, sizeof(left), "%s", paused ? "Paused" : speed);
+	if (left[0] >= 'a' && left[0] <= 'z') left[0] = (char)(left[0] - 32);
+	tb_text(x0 + 5 * u, y, left, big, 0xffffffffu);
+	mission = map ? h2n_mission_name(map) : NULL;
+	if (mission || map) snprintf(title, sizeof(title), "%s%s%s", mission ? mission : map, diff >= 0 && diff < 4 ? "  -  " : "", diff >= 0 && diff < 4 ? diffs[diff] : "");
+	else title[0] = 0;
+	if (title[0]) tb_text(L + (W - tb_width(title, big)) * 0.5f, y, title, big, 0xffe8ecf0u);
+	tb_clock(a, sizeof(a), tick); tb_clock(b, sizeof(b), end);
+	if (end > 0) snprintf(right, sizeof(right), "%s / %s", a, b); else snprintf(right, sizeof(right), "%s", a);
+	tb_text(x1 - 2 * u - tb_width(right, big), y, right, big, 0xffffffffu);
+	/* the track */
+	y = top + 7.2f * u;
+	track_l = x0 + 2 * u; track_r = x1 - 2 * u;
+	f = end > 0 ? (float)tick / (float)end : 0.0f; if (f > 1.0f) f = 1.0f; if (f < 0.0f) f = 0.0f;
+	tb_rect(track_l, y - 0.35f * u, track_r, y + 0.35f * u, 0xff3a4048u);
+	tb_rect(track_l, y - 0.35f * u, track_l + (track_r - track_l) * f, y + 0.35f * u, 0xff5ab4ffu);
+	if (goal >= 0 && end > 0)
+	{
+		float g = (float)goal / (float)end; if (g > 1.0f) g = 1.0f;
+		x = track_l + (track_r - track_l) * g;
+		tb_rect(x - 0.25f * u, y - 1.0f * u, x + 0.25f * u, y + 1.0f * u, 0xffffd040u);
+	}
+	x = track_l + (track_r - track_l) * f;
+	tb_rect(x - 0.4f * u, y - 1.1f * u, x + 0.4f * u, y + 1.1f * u, 0xffffffffu);
+	{
+		int r;
+		for (r = 0; r < rows; r++)
+		{
+			float size = row_w[r] > hw ? small * hw / row_w[r] : small;
+			x = L + (W - (row_w[r] > hw ? hw : row_w[r])) * 0.5f; y = top + 11.6f * u + r * 3.6f * u;
+			for (k = 0; k < n; k++) if (row_of[k] == r) x += tb_hint(x, y, size, list[k][0], list[k][1], 1);
+		}
+	}
+draw:
+	/* drawn on the window's picture, every state put back */
+	if (!g_fps_block && FAILED(IDirect3DDevice9_CreateStateBlock(g_device, D3DSBT_ALL, &g_fps_block))) return 0;
+	IDirect3DStateBlock9_Capture(g_fps_block);
+	IDirect3DDevice9_GetRenderTarget(g_device, 0, &target);
+	IDirect3DDevice9_GetDepthStencilSurface(g_device, &depth);
+	if (SUCCEEDED(IDirect3DDevice9_GetBackBuffer(g_device, 0, 0, D3DBACKBUFFER_TYPE_MONO, &back)))
+	{
+		IDirect3DDevice9_SetRenderTarget(g_device, 0, back);
+		IDirect3DDevice9_SetDepthStencilSurface(g_device, NULL);
+		IDirect3DDevice9_SetRenderState(g_device, D3DRS_ZENABLE, FALSE);
+		IDirect3DDevice9_SetRenderState(g_device, D3DRS_ZWRITEENABLE, FALSE);
+		IDirect3DDevice9_SetRenderState(g_device, D3DRS_ALPHABLENDENABLE, TRUE);
+		IDirect3DDevice9_SetRenderState(g_device, D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
+		IDirect3DDevice9_SetRenderState(g_device, D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+		IDirect3DDevice9_SetRenderState(g_device, D3DRS_BLENDOP, D3DBLENDOP_ADD);
+		IDirect3DDevice9_SetRenderState(g_device, D3DRS_SEPARATEALPHABLENDENABLE, FALSE);
+		IDirect3DDevice9_SetRenderState(g_device, D3DRS_ALPHATESTENABLE, FALSE);
+		IDirect3DDevice9_SetRenderState(g_device, D3DRS_STENCILENABLE, FALSE);
+		IDirect3DDevice9_SetRenderState(g_device, D3DRS_SCISSORTESTENABLE, FALSE);
+		IDirect3DDevice9_SetRenderState(g_device, D3DRS_CULLMODE, D3DCULL_NONE);
+		IDirect3DDevice9_SetRenderState(g_device, D3DRS_FILLMODE, D3DFILL_SOLID);
+		IDirect3DDevice9_SetRenderState(g_device, D3DRS_LIGHTING, FALSE);
+		IDirect3DDevice9_SetRenderState(g_device, D3DRS_FOGENABLE, FALSE);
+		IDirect3DDevice9_SetRenderState(g_device, D3DRS_COLORWRITEENABLE, 0xf);
+		IDirect3DDevice9_SetRenderState(g_device, D3DRS_SRGBWRITEENABLE, FALSE);
+		IDirect3DDevice9_SetTexture(g_device, 0, (IDirect3DBaseTexture9 *)g_tb_tex);
+		IDirect3DDevice9_SetSamplerState(g_device, 0, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
+		IDirect3DDevice9_SetSamplerState(g_device, 0, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
+		IDirect3DDevice9_SetSamplerState(g_device, 0, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+		IDirect3DDevice9_SetSamplerState(g_device, 0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+		IDirect3DDevice9_SetSamplerState(g_device, 0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+		IDirect3DDevice9_SetSamplerState(g_device, 0, D3DSAMP_SRGBTEXTURE, FALSE);
+		IDirect3DDevice9_SetTextureStageState(g_device, 0, D3DTSS_COLOROP, D3DTOP_MODULATE);
+		IDirect3DDevice9_SetTextureStageState(g_device, 0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+		IDirect3DDevice9_SetTextureStageState(g_device, 0, D3DTSS_COLORARG2, D3DTA_DIFFUSE);
+		IDirect3DDevice9_SetTextureStageState(g_device, 0, D3DTSS_ALPHAOP, D3DTOP_MODULATE);
+		IDirect3DDevice9_SetTextureStageState(g_device, 0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
+		IDirect3DDevice9_SetTextureStageState(g_device, 0, D3DTSS_ALPHAARG2, D3DTA_DIFFUSE);
+		IDirect3DDevice9_SetTextureStageState(g_device, 0, D3DTSS_TEXCOORDINDEX, 0);
+		IDirect3DDevice9_SetTextureStageState(g_device, 0, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE);
+		IDirect3DDevice9_SetTextureStageState(g_device, 1, D3DTSS_COLOROP, D3DTOP_DISABLE);
+		IDirect3DDevice9_SetTextureStageState(g_device, 1, D3DTSS_ALPHAOP, D3DTOP_DISABLE);
+		IDirect3DDevice9_SetPixelShader(g_device, NULL);
+		IDirect3DDevice9_SetVertexShader(g_device, NULL);
+		IDirect3DDevice9_SetFVF(g_device, D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1);
+		IDirect3DDevice9_DrawPrimitiveUP(g_device, D3DPT_TRIANGLELIST, g_tb_n / 3, g_tb_v, sizeof(g_tb_v[0]));
+		IDirect3DDevice9_SetRenderTarget(g_device, 0, target);
+		IDirect3DDevice9_SetDepthStencilSurface(g_device, depth);
+		IDirect3DSurface9_Release(back);
+	}
+	if (target) IDirect3DSurface9_Release(target);
+	if (depth) IDirect3DSurface9_Release(depth);
+	IDirect3DStateBlock9_Apply(g_fps_block);
+	return what;
+}
+/* a few letters in dots of a 3x5 font, on black, in the picture's top left (right = 0) or top right corner */
+static void dots_text(const char *text, int right)
+{
+	static const unsigned short glyph[10] = { 0x7b6f, 0x2c97, 0x73e7, 0x73cf, 0x5bc9, 0x79cf, 0x79ef, 0x7249, 0x7bef, 0x7bcf };  /* 3x5, row by row */
+	struct dot { float x, y, z, rhw; DWORD colour; } v[6 * 96];
+	IDirect3DSurface9 *back = NULL, *target = NULL, *depth = NULL;
+	unsigned n = 0, digits = (unsigned)strlen(text);
+	float d, x0, y0;
+	if (digits > 6) digits = 6;
+	if (!g_fps_block && FAILED(IDirect3DDevice9_CreateStateBlock(g_device, D3DSBT_ALL, &g_fps_block))) { g_fps_wanted = 0; h2n_log("       picture: H2N_FPS: no state block, no counter\n"); return; }
 	d = (float)(g_window_height / 180 > 2 ? g_window_height / 180 : 2);
 	x0 = d * 2; y0 = d * 2;
+	if (right) x0 = (float)(g_new_window ? g_picture_rect.right - g_picture_rect.left : (LONG)g_window_width) - d * 2 - digits * 4 * d + d;
 	if (g_new_window) { x0 += (float)g_picture_rect.left; y0 += (float)g_picture_rect.top; }
 #define H2N_QUAD(l, t, r, b, c) do { struct dot q[6] = { { l, t, 0, 1, c }, { r, t, 0, 1, c }, { l, b, 0, 1, c }, { r, t, 0, 1, c }, { r, b, 0, 1, c }, { l, b, 0, 1, c } }; \
 		memcpy(v + n, q, sizeof(q)); n += 6; } while (0)
 	H2N_QUAD(x0 - d, y0 - d, x0 + digits * 4 * d, y0 + 6 * d, 0xff000000u);
 	for (unsigned c = 0; c < digits; c++)
+	{
+		char ch = text[c];
+		unsigned g = ch >= '0' && ch <= '9' ? glyph[ch - '0'] : ch == '/' ? 0x12a4 : ch == 'x' ? 0x0aa8 : ch == '|' ? 0x2492 : ch == '>' ? 0x4454 : 0;
 		for (int bit = 0; bit < 15; bit++)
-			if (glyph[text[c] - '0'] >> (14 - bit) & 1)
+			if (g >> (14 - bit) & 1)
 			{
 				float l = x0 + c * 4 * d + (bit % 3) * d, t = y0 + (bit / 3) * d;
 				H2N_QUAD(l, t, l + d, t + d, 0xffffffffu);
 			}
+	}
 #undef H2N_QUAD
 	IDirect3DStateBlock9_Capture(g_fps_block);
 	IDirect3DDevice9_GetRenderTarget(g_device, 0, &target);
@@ -5943,13 +6347,15 @@ static int g_limit = -1;
 static LONGLONG g_limit_due, g_limit_freq;
 static HANDLE g_limit_timer;
 void __cdecl gx_fpslimit_live(void) { g_limit = -1; }
+static int g_limit_forced;                     /* (theatre in the menu, timing.c) a film's frames held to the display's rate */
+void __cdecl gx_fpslimit_force(int fps) { g_limit_forced = fps; g_limit = -1; }
 static void frame_limit_wait(void)
 {
 	LARGE_INTEGER now;
 	LONGLONG period;
 	if (g_limit < 0)
 	{
-		g_limit = h2n_env_int("H2N_FPSLIMIT", 0);
+		g_limit = g_limit_forced > 0 ? g_limit_forced : h2n_env_int("H2N_FPSLIMIT", 0);
 		if (g_limit < 0 || (g_limit > 0 && g_limit < 10) || g_limit > 1000) g_limit = 0;
 		g_limit_due = 0;
 		if (!g_limit_freq) { LARGE_INTEGER f; QueryPerformanceFrequency(&f); g_limit_freq = f.QuadPart; }
@@ -5962,7 +6368,12 @@ static void frame_limit_wait(void)
 		else h2n_log("       picture: Frame Limit off (uncapped)\n");
 	}
 	if (!g_limit) return;
-	period = g_limit_freq / g_limit;
+	{	/* (theatre, timing.c) a replay hurried: more frames a second; as fast as it goes: none held */
+		double __cdecl h2n_theatre_pace(double limit);
+		double rate = h2n_theatre_pace((double)g_limit);
+		if (rate <= 0.0) { g_limit_due = 0; return; }
+		period = (LONGLONG)((double)g_limit_freq / rate);
+	}
 	QueryPerformanceCounter(&now);
 	if (!g_limit_due || now.QuadPart - g_limit_due > period * 4) { g_limit_due = now.QuadPart + period; return; }   /* (first frame, or far behind: start again) */
 	for (;;)
@@ -6268,6 +6679,7 @@ static void gx_present_now(const gx_surface *back, int tick)     /* (tick: the a
 		}
 		else IDirect3DDevice9_ColorFill(g_device, window_surface, NULL, 0);
 		fps_overlay();                           /* (s9v: H2N_FPS; before a shot, so the shot has it too) */
+		theatre_overlay();                       /* (a replay paused, slowed or hurried) */
 		if (shot)
 		{
 			char name[64];
@@ -6560,7 +6972,8 @@ int __cdecl gx_rt_busy(unsigned stamp)
 	if (!g_rt || !stamp || (LONG)(stamp - (unsigned)g_rt_recorded) > 0) return 0;      /* (not one of ours) */
 	return !rt_done_upto((LONG)stamp);
 }
-void __cdecl gx_rt_wait(unsigned stamp) { if (rt_recording() && gx_rt_busy(stamp)) rt_wait(2, (LONG)stamp); }
+void __cdecl h2n_swap_enter(void); void __cdecl h2n_swap_leave(void);
+void __cdecl gx_rt_wait(unsigned stamp) { if (rt_recording() && gx_rt_busy(stamp)) { h2n_swap_enter(); rt_wait(2, (LONG)stamp); h2n_swap_leave(); } }
 int __cdecl gx_rt_device_busy(void) { return g_rt && g_rt_executed != g_rt_recorded; }
 
 /* ---- the render thread ---- */

@@ -777,19 +777,37 @@ static short clip16(float s)
 /* 'frames' 32-sample frames into 16-bit interleaved output. The GP works on frame n on its own thread while the VP
    makes frame n + 1 here; the speakers of frame n go out after both, and the effect returns of frame n + 2 read the GP
    output of frame n (one frame later than the console's, 0.7 ms). */
+void h2n_report_thread(HANDLE thread, const char *why);   /* main.c */
+int __cdecl h2n_seek_ticks(void);
 static void render(short *pcm, int frames)
 {
 	int f, i;
 	LARGE_INTEGER t0, t1, t2;
+	/* (a replay seeking forward, input.c) nothing is heard: the voices are still played - what the game sees of them
+	   (a voice finished, a slot free) comes from them - but the effects image, most of the mix's time and seen by the
+	   game in nothing, is left out, and the speakers are silent */
+	int quiet = h2n_seek_ticks() > 0;
 	for (f = 0; f < frames; f++)
 	{
 		QueryPerformanceCounter(&t0);
-		SetEvent(g_gp_go);
+		if (!quiet) SetEvent(g_gp_go);
 		EnterCriticalSection(&g_lock);
 		frame_vp();
 		LeaveCriticalSection(&g_lock);
 		QueryPerformanceCounter(&t1);
-		WaitForSingleObject(g_gp_done, INFINITE);
+		if (quiet)
+		{
+			memset(pcm + f * FRAME * g_output_channels, 0, (size_t)FRAME * g_output_channels * 2);
+			memcpy(g_gp_in, g_mix, sizeof(g_gp_in));
+			g_frames_mixed += 1;
+			continue;
+		}
+		{
+			/* (the effects thread not done in 2 s: where it is, a few times - a stall the game's clocked mixing waits on) */
+			static int said;
+			while (WaitForSingleObject(g_gp_done, 2000) == WAIT_TIMEOUT)
+				if (said < 6) { said++; h2n_report_thread(g_gp_thread, "sound: the effects thread has not finished a frame in 2 s; it is here"); }
+		}
 		QueryPerformanceCounter(&t2);
 		g_vp_seconds += (double)(t1.QuadPart - t0.QuadPart) / (double)g_freq.QuadPart;
 		g_gp_seconds += (double)(t2.QuadPart - t0.QuadPart) / (double)g_freq.QuadPart;
@@ -819,6 +837,70 @@ static void render(short *pcm, int frames)
 		g_wav_bytes += (unsigned)frames * FRAME * g_output_channels * 2;
 		if ((g_wav_bytes & 0xfffff) < (unsigned)frames * FRAME * g_output_channels * 2) { long at = ftell(g_wav); fseek(g_wav, 4, SEEK_SET); { unsigned v = 36 + g_wav_bytes; fwrite(&v, 4, 1, g_wav); } fseek(g_wav, 40, SEEK_SET); fwrite(&g_wav_bytes, 4, 1, g_wav); fseek(g_wav, at, SEEK_SET); }
 	}
+}
+
+/* ------------------------------------------------------------------ (record / replay) the sound on the game's clock
+ * The mix normally runs as fast as the audio device takes it, and what the game sees of its voices (one finished, a
+ * slot free) follows: so how far the sound had got on a given game tick depended on the real time, and two runs of one
+ * recording came apart. With H2N_FIXEDSTEP and a recording or replay (H2N_RECORD / H2N_REPLAY; H2N_SOUNDCLOCK=game or
+ * =device forces it), the mix is made by the vertical blanks instead - 1/60 s of it for each (timing.c,
+ * apu_game_vblank) - into a ring the output thread only plays from: at the recording's 60 frames a second that is real
+ * time; a replay faster than that is heard skipping, and the game sees the same sound either way. */
+static int g_gameclock;
+#define RING 48000                                   /* sample frames (1 s) */
+static short g_ring[RING * 6];
+static volatile LONG g_ring_w, g_ring_r;             /* sample frames written / read, ever */
+static double g_gameclock_acc;
+static void game_vblank_locked(double seconds);
+/* (theatre in the menu, timing.c h2n_playback_timing) the mix on the game's clock while a film plays, and back */
+void __cdecl apu_gameclock_set(int on)
+{
+	if (!g_started || (on != 0) == (g_gameclock != 0)) return;
+	InterlockedExchange(&g_ring_r, g_ring_w);
+	g_gameclock_acc = 0.0;
+	g_gameclock = on != 0;
+	h2n_log("sound: %s\n", on ? "on the game's clock while the film plays" : "on the audio device's clock again");
+}
+void __cdecl apu_game_vblank(double seconds)
+{
+	/* (one at a time: vblank_fire calls this from the main thread's present and from the timer thread's watchdog blanks;
+	   two renders at once lost the effects thread's start signal - it and the main thread then each waited for the other
+	   until the next watchdog blank, 5 s later, every frame) */
+	static SRWLOCK lock = SRWLOCK_INIT;
+	AcquireSRWLockExclusive(&lock);
+	game_vblank_locked(seconds);
+	ReleaseSRWLockExclusive(&lock);
+}
+static void game_vblank_locked(double seconds)
+{
+	static short tmp[64 * FRAME * 6];
+	int frames, ch = g_output_channels, i;
+	if (!g_gameclock || !g_started) return;
+	g_gameclock_acc += 48000.0 * seconds;
+	frames = (int)(g_gameclock_acc / FRAME);
+	if (frames > 64) frames = 64;
+	g_gameclock_acc -= frames * FRAME;
+	if (frames <= 0) return;
+	render(tmp, frames);
+	for (i = 0; i < frames * FRAME; i++)
+	{
+		LONG w = g_ring_w;
+		memcpy(&g_ring[(w % RING) * ch], &tmp[i * ch], (size_t)ch * 2);
+		InterlockedExchange(&g_ring_w, w + 1);
+	}
+	if (g_ring_w - g_ring_r > RING - 4096) InterlockedExchange(&g_ring_r, g_ring_w - 4096);     /* (nobody playing it fast enough: the oldest go) */
+}
+static void ring_play(short *out, int samples)
+{
+	int ch = g_output_channels, i;
+	LONG r = g_ring_r, w = g_ring_w;
+	if (w - r > 48000 / 4) r = w - BLOCK_FRAMES * FRAME * 3;     /* (more than 1/4 s behind - a fast replay: catch up) */
+	for (i = 0; i < samples; i++)
+	{
+		if (r < w) { memcpy(&out[i * ch], &g_ring[(r % RING) * ch], (size_t)ch * 2); r++; }
+		else memset(&out[i * ch], 0, (size_t)ch * 2);
+	}
+	InterlockedExchange(&g_ring_r, r);
 }
 
 /* ------------------------------------------------------------------ output thread */
@@ -883,6 +965,7 @@ static DWORD WINAPI audio_thread(LPVOID unused)
 		memset(hdr, 0, sizeof(hdr));
 		for (k = 0; k < NBUF; k++)
 		{
+			if (g_gameclock) ring_play(bufs[k], BLOCK_FRAMES * FRAME); else
 			render(bufs[k], BLOCK_FRAMES);
 			hdr[k].lpData = (LPSTR)bufs[k]; hdr[k].dwBufferLength = BLOCK_FRAMES * FRAME * g_output_channels * 2;
 			p_waveOutPrepareHeader(wo, &hdr[k], sizeof(WAVEHDR));
@@ -897,6 +980,7 @@ static DWORD WINAPI audio_thread(LPVOID unused)
 			for (k = 0; k < NBUF; k++)
 				if (hdr[k].dwFlags & WHDR_DONE)
 				{
+					if (g_gameclock) ring_play(bufs[k], BLOCK_FRAMES * FRAME); else
 					render(bufs[k], BLOCK_FRAMES);
 					hdr[k].dwFlags &= ~WHDR_DONE;
 					p_waveOutWrite(wo, &hdr[k], sizeof(WAVEHDR));
@@ -916,6 +1000,7 @@ static DWORD WINAPI audio_thread(LPVOID unused)
 			t = (double)(now.QuadPart - start.QuadPart) / (double)g_freq.QuadPart;
 			if (t * 48000.0 - done * FRAME >= BLOCK_FRAMES * FRAME)
 			{
+				if (g_gameclock) ring_play(bufs[0], BLOCK_FRAMES * FRAME); else
 				render(bufs[0], BLOCK_FRAMES);
 				done += BLOCK_FRAMES;
 			}
@@ -938,6 +1023,12 @@ int __cdecl apu_start(void)
 	g_no_gp = fx && !strcmp(fx, "0");
 	g_meters = getenv("H2N_SOUNDLOG") != NULL;
 	if (sur && atoi(sur)) g_output_channels = 6;
+	{
+		const char *clock = getenv("H2N_SOUNDCLOCK"), *fixed = getenv("H2N_FIXEDSTEP");
+		g_gameclock = clock && *clock ? !strcmp(clock, "game") || !strcmp(clock, "1")
+			: fixed && atoi(fixed) && ((getenv("H2N_RECORD") && *getenv("H2N_RECORD")) || (getenv("H2N_REPLAY") && *getenv("H2N_REPLAY")));
+		if (g_gameclock) h2n_log("sound: on the game's clock (1/60 s of mix for each vertical blank), for a recording or replay\n");
+	}
 	{
 		const char *vol = getenv("H2N_VOLUME");
 		if (vol && *vol) { g_volume = (float)atof(vol); if (g_volume < 0.0f) g_volume = 0.0f; if (g_volume > 4.0f) g_volume = 4.0f; }

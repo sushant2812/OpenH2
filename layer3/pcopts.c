@@ -14,6 +14,7 @@
  * The texts are the game's: 16-bit characters (word), at most 0x100 with the terminating zero. ---- */
 #include "h2n.h"
 #include <math.h>
+#include <ctype.h>
 
 typedef unsigned short wchar16;
 
@@ -164,14 +165,14 @@ static float fov_default_degrees(void) { return 2.0f * atanf(tanf(FOV_HIGH * 0.5
 /* ---- the options ---- */
 enum
 {
-	OPT_DISPLAY, OPT_SIZE, OPT_SCALE, OPT_ASPECT, OPT_FOV, OPT_BARS, OPT_ZOOM, OPT_SUBS, OPT_VSYNC, OPT_LIMIT, OPT_AA, OPT_ANISO, OPT_SHADOW, OPT_DRAW, OPT_LODS, OPT_STREAM, OPT_HUD, OPT_ICONS, OPT_FPS, OPT_INTRO,
+	OPT_DISPLAY, OPT_SIZE, OPT_SCALE, OPT_ASPECT, OPT_FOV, OPT_BARS, OPT_ZOOM, OPT_SUBS, OPT_VSYNC, OPT_LIMIT, OPT_AA, OPT_ANISO, OPT_SHADOW, OPT_DRAW, OPT_LODS, OPT_STREAM, OPT_HUD, OPT_ICONS, OPT_FPS, OPT_FILMS, OPT_TIMELINE, OPT_INTRO,
 	OPT_VERSION,
-	OPT_COUNT                               /* twenty-one: the variant category screen's list shows twelve rows and scrolls */
+	OPT_COUNT                               /* twenty-two: the variant category screen's list shows twelve rows and scrolls */
 };
 #define SCALE_MOST 20
 static const char *const k_names[OPT_COUNT] = {
 	"Display Mode", "Resolution", "Render Resolution", "Aspect Ratio", "Field of View", "Cinematic Bars", "Cutscene Zoom", "Subtitle Size", "VSync", "Frame Limit", "Anti-Aliasing",
-	"Anisotropic Filtering", "Shadow Map Size", "Draw Distance", "Increased LODs", "Texture Streaming", "Hi-Res HUD", "Button Icons", "FPS Counter", "Skip Intro", "Game Version" };
+	"Anisotropic Filtering", "Shadow Map Size", "Draw Distance", "Increased LODs", "Texture Streaming", "Hi-Res HUD", "Button Icons", "FPS Counter", "Recent Films", "Theatre Timeline", "Skip Intro", "Game Version" };
 static const char *const k_icons[3] = { "auto", "xbox", "playstation" }, *const k_icons_names[3] = { "Automatic", "Xbox", "PlayStation" };
 static const char *const k_display[3] = { "fullscreen", "borderless", "windowed" }, *const k_display_names[3] = { "Full Screen", "Borderless", "Windowed" };
 static const char *const k_aspect[4] = { "4:3", "16:9", "21:9", "32:9" };
@@ -247,7 +248,7 @@ static int h2n_pc_value_count(int option)
 	case OPT_FOV: return 1 + FOV_STEPS;
 	case OPT_ANISO: return 5;
 	case OPT_DRAW: return 4;
-	case OPT_BARS: case OPT_VSYNC: case OPT_LODS: case OPT_STREAM: case OPT_HUD: case OPT_FPS: case OPT_INTRO: return 2;
+	case OPT_BARS: case OPT_VSYNC: case OPT_LODS: case OPT_STREAM: case OPT_HUD: case OPT_FPS: case OPT_FILMS: case OPT_TIMELINE: case OPT_INTRO: return 2;
 	}
 	return 0;
 }
@@ -298,6 +299,8 @@ static int h2n_pc_current(int option)
 	case OPT_HUD: return atoi(ini_get("hud_hires", "0")) ? 1 : 0;
 	case OPT_ICONS: return pick_of(ini_get("button_icons", "auto"), k_icons, 3, 0);
 	case OPT_FPS: return atoi(ini_get("fps_counter", "0")) ? 1 : 0;
+	case OPT_FILMS: return atoi(ini_get("recent_films", "1")) ? 1 : 0;
+	case OPT_TIMELINE: return atoi(ini_get("theatre_timeline", "1")) ? 1 : 0;
 	case OPT_INTRO: return atoi(ini_get("skip_intro", "0")) ? 1 : 0;
 	case OPT_VERSION: return !strcmp(ini_get("game_version", "1.0"), "1.5") ? 1 : 0;
 	}
@@ -342,7 +345,7 @@ static void h2n_pc_value_name(int option, int value, wchar16 *out)
 		if (value == 0) snprintf(text, sizeof(text), "Default (%d)", (int)(fov_default_degrees() + 0.5f));
 		else snprintf(text, sizeof(text), "%d", FOV_LEAST + (value - 1) * FOV_STEP);
 		s = text; break;
-	case OPT_BARS: case OPT_VSYNC: case OPT_LODS: case OPT_HUD: case OPT_FPS: case OPT_INTRO: s = k_off_on[value ? 1 : 0]; break;
+	case OPT_BARS: case OPT_VSYNC: case OPT_LODS: case OPT_HUD: case OPT_FPS: case OPT_FILMS: case OPT_TIMELINE: case OPT_INTRO: s = k_off_on[value ? 1 : 0]; break;
 	}
 	to_wide(s, out);
 }
@@ -372,6 +375,8 @@ static void h2n_pc_description(int option, wchar16 *out)
 	case OPT_HUD: s = "Draws the HUD, the motion tracker and menu pictures from sharper, enlarged art."; break;
 	case OPT_ICONS: s = "The buttons shown in the game's text. Automatic shows PlayStation buttons while a PlayStation controller is connected."; break;
 	case OPT_FPS: s = "The frames a second, in the top left corner."; break;
+	case OPT_FILMS: s = "Records each campaign mission you play, to watch again in theatre. The last 20 are kept. Taken from the next mission."; break;
+	case OPT_TIMELINE: s = "The bar along the bottom while a film plays: shown while paused, seeking, or just after a control is used. Start or H turns it on or off during a film."; break;
 	case OPT_INTRO: s = "Starts at the menu without the intro video. Taken the next time the game starts."; break;
 	case OPT_VERSION: s = "The game's version: 1.0 or the 1.5 title update. Taken the next time the game starts."; break;
 	}
@@ -415,6 +420,8 @@ static void h2n_pc_choose(int option, int value)
 	case OPT_HUD: ini_set("hud_hires", value ? "1" : "0"); break;
 	case OPT_ICONS: ini_set("button_icons", k_icons[value]); break;
 	case OPT_FPS: ini_set("fps_counter", value ? "1" : "0"); break;
+	case OPT_FILMS: ini_set("recent_films", value ? "1" : "0"); break;
+	case OPT_TIMELINE: ini_set("theatre_timeline", value ? "1" : "0"); break;
 	case OPT_INTRO: ini_set("skip_intro", value ? "1" : "0"); break;
 	case OPT_VERSION: ini_set("game_version", k_version[value]); break;
 	}
@@ -436,6 +443,7 @@ static void h2n_pc_choose(int option, int value)
 #define AT(p, offset, type) (*(type *)((char *)(p) + (offset)))
 
 #define PC_CATEGORY 0x50434f50                  /* c_list_45d078::value688 of the PC Options screen: no category has it */
+#define TH_CATEGORY 0x54484541                  /* the Theatre screen's (recent films) */
 #define PC_SETTING 0x50430000                   /* c_variant_parameter_setting_list::setting_index: this plus the option */
 #define IS_PC_SETTING(index) ((unsigned long)((index) - PC_SETTING) < 0x100u)
 
@@ -454,33 +462,33 @@ enum
 
 /* the game's functions (the compiled decompilation's; free functions are fastcall there, /Gr) */
 extern void *PC_FASTCALL g_data_new(const char *name, long count, long size) __asm__("?user_interface_data_new@@YIPAUs_record_pool@@PBDJJ@Z");
-extern void PC_FASTCALL g_pool_ready(void *pool) __asm__("?function_16b790@@YIXPAUs_record_pool@@@Z");
+extern void PC_FASTCALL g_pool_ready(void *pool) __asm__("?record_pool_activate@@YIXPAUs_record_pool@@@Z");
 extern long PC_FASTCALL g_pool_allocate(void *pool) __asm__("?record_pool_allocate@@YIJPAUs_record_pool@@@Z");
 extern void *PC_FASTCALL g_pool_lookup(void *pool, long datum) __asm__("?record_pool_lookup@@YIPAEPAUs_record_pool@@J@Z");
 extern void PC_FASTCALL g_delegate_register(void *list, void *delegate) __asm__("?delegate_register@@YIXPAUs_list_head@@PAVc_list_item_delegate@@@Z");
-extern int PC_FASTCALL g_iterate(void *iterator) __asm__("?function_2b2327@@YI_NPAUs_list_item_iterator@@@Z");
-extern void PC_FASTCALL g_screen_request(void *parameters, unsigned short type, unsigned long *id, short user_flags, long channel, long window, long load) __asm__("?function_149f49@@YIXPAUs_message@@GPAKFJJJ@Z");
-extern void PC_FASTCALL g_open_parameter_screen(long setting, long channel, long window, unsigned short user_flags, _Bool alternate) __asm__("?function_2c8474@@YIXJJJG_N@Z");
-extern void *PC_STDCALL g_load_category_screen(void *parameters) __asm__("?function_2c7dc3@@YGPAVc_class_1473c9@@PAUs_screen_parameters@@@Z");
+extern int PC_FASTCALL g_iterate(void *iterator) __asm__("?list_item_iterator_next@@YI_NPAUs_list_item_iterator@@@Z");
+extern void PC_FASTCALL g_screen_request(void *parameters, unsigned short type, unsigned long *id, short user_flags, long channel, long window, long load) __asm__("?screen_parameters_initialize@@YIXPAUs_message@@GPAKFJJJ@Z");
+extern void PC_FASTCALL g_open_parameter_screen(long setting, long channel, long window, unsigned short user_flags, _Bool alternate) __asm__("?variant_setting_screen_open@@YIXJJJG_N@Z");
+extern void *PC_STDCALL g_load_category_screen(void *parameters) __asm__("?variant_category_screen_load@@YGPAVc_ui_screen@@PAUs_screen_parameters@@@Z");
 extern void PC_THISCALL g_widget_v1(void *widget) __asm__("?v1@c_widget@@UAEXXZ");
-extern void *PC_THISCALL g_find_child(void *widget, long type, short index, _Bool recursive) __asm__("?find_child@c_class_1a2c81@@QAEPAV1@JF_N@Z");
-extern void *PC_THISCALL g_get_screen(void *widget) __asm__("?get_screen@c_class_1a2c81@@QAEPAVc_class_1473c9@@XZ");
-extern void PC_THISCALL g_start_animation(void *widget, long type) __asm__("?start_animation@c_class_1a2c81@@QAEXJ@Z");
-extern void PC_THISCALL g_select_datum(void *list, long datum) __asm__("?select_datum@c_class_1474e8@@QAEXJ@Z");
-extern void PC_THISCALL g_screen_v19(void *screen) __asm__("?v19@c_class_1473c9@@UAEXXZ");
-extern void PC_THISCALL g_settings_handle_item(void *list, void **controller, long *item) __asm__("?handle_item@c_class_232671@@QAEXPAPAUs_controller_reference@@PAJ@Z");
-extern unsigned char g_settings_list_construct[] __asm__("??0c_class_232671@@QAE@G@Z");
+extern void *PC_THISCALL g_find_child(void *widget, long type, short index, _Bool recursive) __asm__("?find_child@c_ui_widget@@QAEPAV1@JF_N@Z");
+extern void *PC_THISCALL g_get_screen(void *widget) __asm__("?get_screen@c_ui_widget@@QAEPAVc_ui_screen@@XZ");
+extern void PC_THISCALL g_start_animation(void *widget, long type) __asm__("?start_animation@c_ui_widget@@QAEXJ@Z");
+extern void PC_THISCALL g_select_datum(void *list, long datum) __asm__("?select_datum@c_ui_item_list@@QAEXJ@Z");
+extern void PC_THISCALL g_screen_v19(void *screen) __asm__("?v19@c_ui_screen@@UAEXXZ");
+extern void PC_THISCALL g_settings_handle_item(void *list, void **controller, long *item) __asm__("?handle_item@c_profile_variant_menu@@QAEXPAPAUs_controller_reference@@PAJ@Z");
+extern unsigned char g_settings_list_construct[] __asm__("??0c_profile_variant_menu@@QAE@G@Z");
 /* the methods the vtables hold, to check them before anything is changed */
-extern unsigned char g_settings_count[] __asm__("?get_item_count@c_class_232671@@UAEJXZ");
-extern unsigned char g_settings_v20[] __asm__("?v20@c_class_232671@@UAEXPAVc_class_1a2c81@@J@Z");
-extern unsigned char g_category_v17[] __asm__("?v17@c_list_45d078@@UAEXXZ");
-extern unsigned char g_category_v20[] __asm__("?v20@c_list_45d078@@UAEXPAVc_class_1a2c81@@J@Z");
+extern unsigned char g_settings_count[] __asm__("?get_item_count@c_profile_variant_menu@@UAEJXZ");
+extern unsigned char g_settings_v20[] __asm__("?v20@c_profile_variant_menu@@UAEXPAVc_ui_widget@@J@Z");
+extern unsigned char g_category_v17[] __asm__("?v17@c_variant_category_options_list@@UAEXXZ");
+extern unsigned char g_category_v20[] __asm__("?v20@c_variant_category_options_list@@UAEXPAVc_ui_widget@@J@Z");
 extern unsigned char g_values_v17[] __asm__("?v17@c_variant_parameter_setting_list@@UAEXXZ");
-extern unsigned char g_values_v20[] __asm__("?v20@c_variant_parameter_setting_list@@UAEXPAVc_class_1a2c81@@J@Z");
+extern unsigned char g_values_v20[] __asm__("?v20@c_variant_parameter_setting_list@@UAEXPAVc_ui_widget@@J@Z");
 extern unsigned char g_values_screen_v19[] __asm__("?v19@c_variant_parameter_setting_screen@@UAEXXZ");
 /* the vtables (retail's, at retail's addresses: retail_syms.S) */
-extern void *g_vt_settings[] __asm__("??_7c_class_232671@@6B@");
-extern void *g_vt_category[] __asm__("??_7c_list_45d078@@6B@");
+extern void *g_vt_settings[] __asm__("??_7c_profile_variant_menu@@6B@");
+extern void *g_vt_category[] __asm__("??_7c_variant_category_options_list@@6B@");
 extern void *g_vt_values[] __asm__("??_7c_variant_parameter_setting_list@@6B@");
 extern void *g_vt_values_screen[] __asm__("??_7c_variant_parameter_setting_screen@@6B@");
 
@@ -566,7 +574,7 @@ static void PC_THISCALL pc_settings_v20(void *list, void *item, long index)
  * window (slot 21). */
 #define PAUSE_HANDLER 0x308
 extern void PC_THISCALL g_pause_handle_item(void *list, void **controller, long *item) __asm__("?handle_item@c_pause_game_list@@QAEXPAPAUs_controller_reference@@PAJ@Z");
-extern unsigned char g_pause_v20[] __asm__("?v20@c_pause_game_list@@UAEXPAVc_class_1a2c81@@J@Z");
+extern unsigned char g_pause_v20[] __asm__("?v20@c_pause_game_list@@UAEXPAVc_ui_widget@@J@Z");
 extern void *g_vt_pause[] __asm__("??_7c_pause_game_list@@6B@");
 static method_widget g_old_pause_v20;
 /* ---- (s11a) PC Options in a game ----
@@ -582,23 +590,23 @@ static method_widget g_old_pause_v20;
 #define INGAME_VALUES_POOL "pc option values in game"
 #define MPCS_HANDLER 0x308                  /* c_mp_controller_settings_game_list's handler (after items[5]) */
 #define LOOK_HANDLER 0x28c                  /* c_look_sensitivity_settings_edit_list's (after items[4] and value288) */
-extern void *PC_STDCALL g_load_mpcs(void *parameters) __asm__("?function_231db5@@YGPAVc_class_1473c9@@PAUs_screen_parameters@@@Z");
-extern void *PC_STDCALL g_load_look(void *parameters) __asm__("?function_2b4397@@YGPAVc_class_1473c9@@PAUs_screen_parameters@@@Z");
-extern void PC_FASTCALL g_go_back(long channel, long window) __asm__("?function_14800c@@YIXJJ@Z");
-extern void PC_THISCALL g_select_item(void *list, short item) __asm__("?select_item@c_class_1474e8@@QAEXF@Z");
+extern void *PC_STDCALL g_load_mpcs(void *parameters) __asm__("?mp_controller_settings_screen_load@@YGPAVc_ui_screen@@PAUs_screen_parameters@@@Z");
+extern void *PC_STDCALL g_load_look(void *parameters) __asm__("?look_sensitivity_settings_screen_load@@YGPAVc_ui_screen@@PAUs_screen_parameters@@@Z");
+extern void PC_FASTCALL g_go_back(long channel, long window) __asm__("?window_manager_go_back@@YIXJJ@Z");
+extern void PC_THISCALL g_select_item(void *list, short item) __asm__("?select_item@c_ui_item_list@@QAEXF@Z");
 extern void *g_vt_mpcs_list[] __asm__("??_7c_mp_controller_settings_game_list@@6B@");
 extern void *g_vt_look_list[] __asm__("??_7c_look_sensitivity_settings_edit_list@@6B@");
 extern void *g_vt_mpcs_screen[] __asm__("??_7c_mp_controller_settings_screen@@6B@");
 extern void *g_vt_look_screen[] __asm__("??_7c_look_sensitivity_settings_screen@@6B@");
-extern unsigned char g_mpcs_v20[] __asm__("?v20@c_mp_controller_settings_game_list@@UAEXPAVc_class_1a2c81@@J@Z");
-extern unsigned char g_look_v20[] __asm__("?v20@c_look_sensitivity_settings_edit_list@@UAEXPAVc_class_1a2c81@@J@Z");
+extern unsigned char g_mpcs_v20[] __asm__("?v20@c_mp_controller_settings_game_list@@UAEXPAVc_ui_widget@@J@Z");
+extern unsigned char g_look_v20[] __asm__("?v20@c_look_sensitivity_settings_edit_list@@UAEXPAVc_ui_widget@@J@Z");
 extern unsigned char g_look_screen_v19[] __asm__("?v19@c_look_sensitivity_settings_screen@@UAEXXZ");
-extern unsigned char g_mpcs_get_load[] __asm__("?get_load_proc@c_mp_controller_settings_screen@@UAEP6GPAVc_class_1473c9@@PAUs_screen_parameters@@@ZXZ");
-extern unsigned char g_look_get_load[] __asm__("?get_load_proc@c_look_sensitivity_settings_screen@@UAEP6GPAVc_class_1473c9@@PAUs_screen_parameters@@@ZXZ");
+extern unsigned char g_mpcs_get_load[] __asm__("?get_load_proc@c_mp_controller_settings_screen@@UAEP6GPAVc_ui_screen@@PAUs_screen_parameters@@@ZXZ");
+extern unsigned char g_look_get_load[] __asm__("?get_load_proc@c_look_sensitivity_settings_screen@@UAEP6GPAVc_ui_screen@@PAUs_screen_parameters@@@ZXZ");
 static method_widget g_old_mpcs_v20, g_old_look_v20;
 static method_void g_old_mpcs_screen_v19, g_old_look_screen_v19;
 static int g_ingame_option = -1;
-extern void PC_THISCALL g_assign_items(void *list, long datum) __asm__("?assign_items@c_class_1474e8@@QAEXJ@Z");
+extern void PC_THISCALL g_assign_items(void *list, long datum) __asm__("?assign_items@c_ui_item_list@@QAEXJ@Z");
 
 static void PC_THISCALL pc_ingame_list_handle_item_fwd(void *list, void **controller, long *item);
 static int pool_is(void *list, const char *name) { char *pool = AT(list, LIST_POOL, char *); return pool && !strncmp(pool, name, 0x20); }
@@ -778,25 +786,114 @@ static void PC_THISCALL pc_pause_v20(void *list, void *item, long index)
 	}
 }
 
-/* ---- the category screen: one row per option ---- */
+/* ---- the category screen: one row per option (the first Theatre: the recent films, on a category screen of its own) ---- */
+#define TH_ROW 0xff                              /* (the Theatre row's "option") */
+static void open_category_screen(void **controller, long id)
+{	/* as the Settings list opens PC Options */
+	unsigned char parameters[PARAMETERS_SIZE];
+	void *screen;
+	memset(parameters, 0, sizeof(parameters));
+	g_screen_request(parameters, 0, NULL, (short)(1 << AT(*controller, 4, long)), 5, 4, (long)(ULONG_PTR)g_load_category_screen);
+	screen = AT(parameters, PARAMETERS_LOAD, screen_load)(parameters);
+	if (screen) AT(screen, CATEGORY_SCREEN_ID, long) = id;
+}
 static void PC_THISCALL pc_category_handle_item(void *list, void **controller, long *item)
 {
 	void *record = g_pool_lookup(AT(list, LIST_POOL, void *), *item);
-	(void)controller;
+	if (record && AT(record, 4, long) == TH_ROW + 1) { open_category_screen(controller, TH_CATEGORY); return; }
 	if (record && AT(record, 4, long) > 0)
 		g_open_parameter_screen(PC_SETTING + AT(record, 4, long) - 1, 3, 4, AT(list, LIST_USER_FLAGS, unsigned short), 0);
 }
+/* ---- Theatre: the recent films (input.c), the newest first; one chosen is played in this session ---- */
+int __cdecl h2n_theatre_films(void);
+const char *__cdecl h2n_theatre_film_name(int i);
+void __cdecl h2n_theatre_request(int i);
+static int g_th_rows, g_th_films_shown;
+static void PC_THISCALL th_category_handle_item(void *list, void **controller, long *item)
+{
+	void *record = g_pool_lookup(AT(list, LIST_POOL, void *), *item);
+	(void)controller;
+	if (record && AT(record, 4, long) > 0 && AT(record, 4, long) <= g_th_rows) h2n_theatre_request(AT(record, 4, long) - 1);
+}
+static const char *const k_missions[][2] = {
+	{ "00a_introduction", "The Heretic" }, { "01a_tutorial", "The Armory" }, { "01b_spacestation", "Cairo Station" },
+	{ "03a_oldmombasa", "Outskirts" }, { "03b_newmombasa", "Metropolis" }, { "04a_gasgiant", "The Arbiter" },
+	{ "04b_floodlab", "The Oracle" }, { "05a_deltaapproach", "Delta Halo" }, { "05b_deltatowers", "Regret" },
+	{ "06a_sentinelwalls", "Sacred Icon" }, { "06b_floodzone", "Quarantine Zone" }, { "07a_highcharity", "Gravemind" },
+	{ "07b_forerunnership", "High Charity" }, { "08a_deltacliffs", "Uprising" }, { "08b_deltacontrol", "The Great Journey" },
+};
+/* (gfx9.c, the theatre's timeline) a campaign map's mission name, or NULL */
+const char *__cdecl h2n_mission_name(const char *map)
+{
+	for (unsigned k = 0; map && k < sizeof(k_missions) / sizeof(k_missions[0]); k++) if (!_stricmp(map, k_missions[k][0])) return k_missions[k][1];
+	return NULL;
+}
+/* a film's row from its file name (yyyy-mm-dd_hh-mm-ss_map_difficulty.rec): the mission; its difficulty and when */
+static void th_film_texts(int i, wchar16 *name, wchar16 *value)
+{
+	const char *file = h2n_theatre_film_name(i), *map, *diff;
+	char buf[MAX_PATH], left[96], right[96];
+	static const char *const months[12] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+	int y = 0, mo = 0, d = 0, h = 0, mi = 0;
+	name[0] = value[0] = 0;
+	if (!file) return;
+	snprintf(buf, sizeof(buf), "%s", file);
+	if (strlen(buf) > 4 && !_stricmp(buf + strlen(buf) - 4, ".rec")) buf[strlen(buf) - 4] = 0;
+	sscanf(buf, "%d-%d-%d_%d-%d", &y, &mo, &d, &h, &mi);
+	map = strlen(buf) > 20 ? buf + 20 : buf;                  /* (after "yyyy-mm-dd_hh-mm-ss_") */
+	diff = strrchr(map, '_');
+	if (diff && diff > map) { *(char *)diff = 0; diff++; } else diff = "";
+	snprintf(left, sizeof(left), "%s", map);
+	for (unsigned k = 0; k < sizeof(k_missions) / sizeof(k_missions[0]); k++)
+		if (!_stricmp(map, k_missions[k][0])) { snprintf(left, sizeof(left), "%s", k_missions[k][1]); break; }
+	if (mo >= 1 && mo <= 12)
+		snprintf(right, sizeof(right), "%c%s %s %d %02d:%02d", diff[0] ? toupper((unsigned char)diff[0]) : ' ', diff[0] ? diff + 1 : "", months[mo - 1], d, h, mi);
+	else snprintf(right, sizeof(right), "%s", diff);
+	to_wide(left, name); to_wide(right, value);
+}
 static void PC_THISCALL pc_category_v17(void *list)
 {
+	if (AT(list, CATEGORY_ID, long) == TH_CATEGORY)
+	{
+		g_th_rows = h2n_theatre_films();
+		build_records(list, "theatre films list", g_th_rows, CATEGORY_HANDLER, (void *)th_category_handle_item);
+		return;
+	}
 	if (AT(list, CATEGORY_ID, long) != PC_CATEGORY) { g_old_category_v17(list); return; }
-	{ int n = h2n_pc_count(); g_record_map = g_rows; build_records(list, "pc options list", n, CATEGORY_HANDLER, (void *)pc_category_handle_item); g_record_map = NULL; }
+	{
+		static int rows[OPT_COUNT + 1];
+		int n = h2n_pc_count();
+		g_th_films_shown = h2n_theatre_films();          /* (the Theatre row's count, as the list is built) */
+		rows[0] = TH_ROW; memcpy(rows + 1, g_rows, (size_t)n * sizeof(int));
+		g_record_map = rows; build_records(list, "pc options list", n + 1, CATEGORY_HANDLER, (void *)pc_category_handle_item); g_record_map = NULL;
+	}
 }
 static void PC_THISCALL pc_category_v20(void *list, void *item, long index)
 {
 	wchar16 text[0x100];
 	long option;
+	if (AT(list, CATEGORY_ID, long) == TH_CATEGORY)
+	{
+		wchar16 value[0x100];
+		long film = item_value(list, item) - 1;
+		if (film < 0) return;
+		if (film >= g_th_rows) { static const char none[] = "No films yet"; to_wide(none, text); value[0] = 0; }
+		else th_film_texts((int)film, text, value);
+		set_widget_text(g_find_child(item, 6, 0, 0), text);
+		set_widget_text(g_find_child(item, 6, 1, 0), value);
+		return;
+	}
 	if (AT(list, CATEGORY_ID, long) != PC_CATEGORY) { g_old_category_v20(list, item, index); return; }
 	if ((option = item_value(list, item) - 1) < 0) return;
+	if (option == TH_ROW)
+	{
+		char films[32];
+		int n = g_th_films_shown;
+		snprintf(films, sizeof(films), n == 1 ? "1 film" : "%d films", n);
+		to_wide("Theatre", text); set_widget_text(g_find_child(item, 6, 0, 0), text);
+		to_wide(films, text); set_widget_text(g_find_child(item, 6, 1, 0), text);
+		return;
+	}
 	text[0] = 0; h2n_pc_name(option, text); set_widget_text(g_find_child(item, 6, 0, 0), text);
 	text[0] = 0; h2n_pc_value_name(option, -1, text); set_widget_text(g_find_child(item, 6, 1, 0), text);
 }
@@ -858,9 +955,9 @@ static int swap(void **slot, void *expected, void *ours, void **old)
  * console is not set to widescreen (g_485ac2), or at the main menu: at 16:9 the bars have no height. With
  * cinematic_bars=1 (H2N_CINEBARS) the two calls are sent here, and the game's own function is asked with the
  * widescreen byte clear for that moment, so it gives the 4:3 bars: an eighth of the picture's height each. */
-extern void PC_FASTCALL g_letterbox(short *screen, short *top_bar, short *bottom_bar) __asm__("?function_13ccf0@@YIXPAUshort_rectangle2d@@00@Z");
-extern void PC_FASTCALL g_cutscene_bars(void) __asm__("?function_13c780@@YIXXZ");
-extern void PC_FASTCALL g_cutscene_subtitles(void) __asm__("?function_13cf00@@YIXXZ");
+extern void PC_FASTCALL g_letterbox(short *screen, short *top_bar, short *bottom_bar) __asm__("?cutscene_letterbox_get_rectangles@@YIXPAUshort_rectangle2d@@00@Z");
+extern void PC_FASTCALL g_cutscene_bars(void) __asm__("?cutscene_draw_overlay@@YIXXZ");
+extern void PC_FASTCALL g_cutscene_subtitles(void) __asm__("?cutscene_draw_subtitle@@YIXXZ");
 int h2n_env_int(const char *name, int otherwise);   /* main.c */
 extern unsigned char g_console_wide __asm__("?g_485ac2@@3EA");   /* byte g_485ac2 (bool in the decompilation before 16 Dec 2026) */
 static void PC_FASTCALL pc_letterbox(short *screen, short *top_bar, short *bottom_bar)
@@ -890,8 +987,8 @@ static int bars_redirect(unsigned char *function)
  * (g_510c50 byte 5) the field of view's tangent is made wider by the chosen amount times the letterbox amount (the
  * float at g_510c50, 0 to 1 as the bars slide in), so the camera eases out with the bars. Fill the Bars is 4/3: the bars
  * cover a quarter of the height, and the picture between them then reaches as high and low as the whole screen did. */
-extern void PC_FASTCALL g_view_from_camera(void *view, const void *source, const void *first, const void *second) __asm__("?function_2f800@@YIXPAUs_2f800_view@@PBUs_2f800_source@@PBUs_2f800_size@@2@Z");
-extern unsigned char *g_cinematic __asm__("?g_510c50@@3PAUs_unknown_13bf00@@A");
+extern void PC_FASTCALL g_view_from_camera(void *view, const void *source, const void *first, const void *second) __asm__("?view_camera_from_placement@@YIXPAUs_view_camera_fields@@PBUs_camera_placement@@PBUs_view_grid_size@@2@Z");
+extern unsigned char *g_cinematic __asm__("?g_510c50@@3PAUs_cutscene_globals@@A");
 extern void *g_game_options __asm__("?g_4e6948@@3PAUs_game_options_view@@A");
 static void PC_FASTCALL pc_view_from_camera(void *view, const void *source, const void *first, const void *second)
 {
@@ -925,7 +1022,7 @@ static void PC_FASTCALL pc_view_from_camera(void *view, const void *source, cons
 		if (wide > 0.0f && wide < 3.0f) *angle = wide;
 	}
 }
-extern void PC_FASTCALL g_player_view(void) __asm__("?function_223080@@YIXJJJPAUs_223080@@JJPBUs_223081@@@Z");
+extern void PC_FASTCALL g_player_view(void) __asm__("?render_view_initialize@@YIXJJJPAUs_render_view_setup@@JJPBUs_render_camera_source@@@Z");
 static unsigned zoom_install(void)
 {
 	/* the two calls in function_223080, which sets up each player's view from the camera (a split screen's too) */
@@ -956,19 +1053,20 @@ static unsigned zoom_install(void)
  * PC's disk reads a level in well under a millisecond; a new area's many textures at once can still be a short
  * stutter. The predictor's own requests (and the cutscene precache) are left as they are. */
 typedef struct D3DTexture D3DTexture;
-extern D3DTexture *PC_FASTCALL g_texture_fetch(void *bitmap, DWORD flags, float bias) __asm__("?function_12ce00@@YIPAUD3DTexture@@PAUs_bitmap_data@@KM@Z");
+extern D3DTexture *PC_FASTCALL g_texture_fetch(void *bitmap, DWORD flags, float bias) __asm__("?texture_cache_bitmap_fetch_texture@@YIPAUD3DTexture@@PAUs_bitmap_data@@KM@Z");
 extern char g_fetch_view[] __asm__("?fetch_bitmap_texture@@YIPAUD3DTexture@@PAUs_bitmap_view@@KM@Z");
-extern char g_fetch_12310[] __asm__("?function_12310@@YIPAUD3DTexture@@PAUs_bitmap_view@@M@Z");
-extern char g_fetch_12360[] __asm__("?function_12360@@YIPAUD3DTexture@@PAUs_bitmap_view@@M@Z");
-extern char g_fetch_1cfb0[] __asm__("?function_1cfb0@@YIPAUD3DTexture@@PAUs_bitmap_view@@@Z");
+extern char g_fetch_12310[] __asm__("?bitmap_get_texture_wait@@YIPAUD3DTexture@@PAUs_bitmap_view@@M@Z");
+extern char g_fetch_12360[] __asm__("?bitmap_request_texture@@YIPAUD3DTexture@@PAUs_bitmap_view@@M@Z");
+extern char g_fetch_1cfb0[] __asm__("?bitmap_get_full_texture@@YIPAUD3DTexture@@PAUs_bitmap_view@@@Z");
 extern char g_fetch_surface[] __asm__("?surface_bitmap_texture@@YIPAUD3DTexture@@PAUs_bitmap_data@@KM@Z");
-extern char g_fetch_d15e0[] __asm__("?function_d15e0@@YIPAUD3DTexture@@PAUs_bitmap_data@@M@Z");
-extern char g_fetch_d1630[] __asm__("?function_d1630@@YIPAUD3DTexture@@PAUs_bitmap_data@@@Z");
-extern char g_fetch_d1680[] __asm__("?function_d1680@@YIPAUD3DTexture@@PAUs_bitmap_data@@@Z");
+extern char g_fetch_d15e0[] __asm__("?bitmap_get_texture_at_bias@@YIPAUD3DTexture@@PAUs_bitmap_data@@M@Z");
+extern char g_fetch_d1630[] __asm__("?bitmap_request_full_texture@@YIPAUD3DTexture@@PAUs_bitmap_data@@@Z");
+extern char g_fetch_d1680[] __asm__("?bitmap_find_full_texture@@YIPAUD3DTexture@@PAUs_bitmap_data@@@Z");
 /* A wait lasts as long as the one read (function_12c990 raises its priority to 7 and spins until the block is
  * resident; when the cache has no room, function_13d370 finds no block and nothing is waited for). Many new textures
  * in one frame add up, so the waiting has a budget: 6 ms a frame (the cache's own frame count, g_4e6488). Past it,
  * the rest of that frame's fetches still ask for their load, without waiting - drawn a moment later, but asked for. */
+int h2n_async_step(void);
 extern long g_texture_frame __asm__("?g_4e6488@@3JA");
 #define STREAMING_BUDGET_MS 6.0
 static int g_streaming = -1;
@@ -995,7 +1093,7 @@ static D3DTexture *PC_FASTCALL pc_texture_fetch(void *bitmap, DWORD flags, float
 		if (g_streaming_spent >= STREAMING_BUDGET_MS && g_streaming_over <= 3) h2n_log("Texture Streaming: a frame's waiting reached its budget (%.1f ms); the rest were asked for without waiting\n", g_streaming_spent);
 		g_streaming_frame = g_texture_frame; g_streaming_spent = 0.0;
 	}
-	if (g_streaming_spent >= STREAMING_BUDGET_MS) return g_texture_fetch(bitmap, flags | 2, bias);
+	if (g_streaming_spent >= STREAMING_BUDGET_MS && !h2n_async_step()) return g_texture_fetch(bitmap, flags | 2, bias);   /* (record/replay: always wait - a time budget is not the same twice) */
 	bitmap_flags = (unsigned short *)((unsigned char *)bitmap + 0xe);
 	kept = *bitmap_flags & 0x80;
 	*bitmap_flags |= 0x80;
@@ -1016,7 +1114,7 @@ static D3DTexture *PC_FASTCALL pc_texture_fetch(void *bitmap, DWORD flags, float
  * read as the game reads it (the pages used in the last 5 ticks), and once a second a line is written while the scale
  * is above 0, the cache is 70% full or more, or a load found no room; every 30 seconds a summary. */
 extern void PC_FASTCALL g_cache_scale(void) __asm__("?texture_cache_update_scale@@YIXXZ");
-extern char g_cache_update[] __asm__("?function_12c600@@YIXXZ");
+extern char g_cache_update[] __asm__("?texture_cache_update_frame@@YIXXZ");
 extern unsigned char *g_texture_memory __asm__("?g_4e6464@@3PAUs_physical_object@@A");
 extern float g_texture_scale __asm__("?g_4e647c@@3MA");
 extern unsigned char g_texture_no_room __asm__("?g_4e647a@@3_NA");
@@ -1079,7 +1177,7 @@ static int cache_log_install(void)
  * allocator's block index (function_12d2f0, texture_cache_entry_get), so more blocks wrote past that table (s11a: an
  * allocator of 4096 crashed in function_12d2f0 on 04a_gasgiant). */
 extern char g_cache_new_map[] __asm__("?texture_cache_initialize_for_new_map@@YIXXZ");
-extern void PC_THISCALL g_cache_pages(void *physical, long pages) __asm__("?method_13d8b0@s_physical_object@@QAEXJ@Z");
+extern void PC_THISCALL g_cache_pages(void *physical, long pages) __asm__("?set_page_count@s_physical_object@@QAEXJ@Z");
 extern unsigned long g_texture_base __asm__("?g_4e6460@@3KA");
 void *__cdecl h2n_contig_alloc(unsigned size);
 void *__cdecl h2n_calloc(unsigned size);
@@ -1151,10 +1249,10 @@ static unsigned streaming_install(void)
  * of 1.0 the font draw honours: those three calls are sent through here with the scale times the size. The lines are
  * counted from the measured height over the font's unscaled line height (rounded up here), so the block still ends at
  * the same bottom and grows upward. */
-extern char g_subtitles_fn[] __asm__("?function_13cf00@@YIXXZ");
-extern void PC_FASTCALL g_text_measure(const unsigned short *text, const void *bounds, void *a, void *b, float scale) __asm__("?function_13e9c0@@YIXPBGPBUshort_rectangle2d@@PAU1@2M@Z");
+extern char g_subtitles_fn[] __asm__("?cutscene_draw_subtitle@@YIXXZ");
+extern void PC_FASTCALL g_text_measure(const unsigned short *text, const void *bounds, void *a, void *b, float scale) __asm__("?text_measure_string@@YIXPBGPBUshort_rectangle2d@@PAU1@2M@Z");
 extern void PC_FASTCALL g_text_draw(const void *bounds, const unsigned short *text, const void *clip, const void *position, long line_gap, float scale, long color, const void *shadow)
-	__asm__("?function_1fa50@@YIXPBUshort_rectangle2d@@PBGPBX2JMJ2@Z");
+	__asm__("?text_draw_string@@YIXPBUshort_rectangle2d@@PBGPBX2JMJ2@Z");
 static float subtitle_scale(void)
 {
 	int p = h2n_env_int("H2N_SUBSIZE", 100);
@@ -1163,7 +1261,7 @@ static float subtitle_scale(void)
 	return p / 100.0f;
 }
 void __cdecl h2n_title_text(const short *rect);     /* xd3d.cpp */
-extern long PC_FASTCALL g_font_height(long font) __asm__("?function_122540@@YIJJ@Z");
+extern long PC_FASTCALL g_font_height(long font) __asm__("?font_table_entry_line_spacing@@YIJJ@Z");
 static void PC_FASTCALL pc_subtitle_measure(const unsigned short *text, const void *bounds, void *a, void *b, float scale)
 {
 	float k = subtitle_scale();
@@ -1240,7 +1338,7 @@ void h2n_pc_install(void)
 		return;
 	}
 	if (!VirtualProtect(at, 1, PAGE_EXECUTE_READWRITE, &was)) { h2n_log("PC Options: not added - the constructor cannot be written\n"); return; }
-	*at = 3;                                /* the settings list's record pool: three records, the third PC Options */
+	*at = 3;                                /* the settings list's record pool: three records, the third PC Options (its items[3] holds no more) */
 	VirtualProtect(at, 1, was, &was);
 	FlushInstructionCache(GetCurrentProcess(), at, 1);
 	swap(&g_vt_settings[19], g_settings_count, (void *)pc_settings_count, &unused);
@@ -1303,20 +1401,22 @@ void h2n_pc_first_settings(void)
  * "start the chosen map" does (function_23643f: the options made by function_138110, the map, the level's keys from the
  * campaign table, the signed in players), with a fixed random seed (H2N_AUTOSEED, default 1) so two runs play the same.
  * For automated tests (scripts/autotest.py); version 1.0 only. ---- */
-extern void PC_FASTCALL g_options_new(void *options) __asm__("?function_138110@@YIXPAUs_game_options@@@Z");
-extern void PC_FASTCALL g_game_change(const void *options) __asm__("?function_18e790@@YIXPBUs_game_options@@@Z");
-extern void *PC_FASTCALL g_level_find(const char *name) __asm__("?function_19c320@@YIPAUs_entry_a@@PBD@Z");
-extern void __stdcall g_local_players(void *entries, void *address, void *count) __asm__("?function_23654b@@YGXPAX00@Z");
+extern void PC_FASTCALL g_options_new(void *options) __asm__("?game_options_set_defaults@@YIXPAUs_game_options@@@Z");
+extern void PC_FASTCALL g_game_change(const void *options) __asm__("?main_request_map_change@@YIXPBUs_game_options@@@Z");
+extern void *PC_FASTCALL g_level_find(const char *name) __asm__("?level_find_campaign_by_filename@@YIPAUs_entry_a@@PBD@Z");
+extern void __stdcall g_local_players(void *entries, void *address, void *count) __asm__("?player_slots_list_local_players@@YGXPAX00@Z");
 unsigned __cdecl h2n_frames(void);
-static int g_at_phase;                /* 0 not started, 1 started (the menu's level still up), 2 the autostarted level is running */
+static int g_at_phase;                /* 0 not started, 1 started (the menu's level still up), 2 the autostarted level is running,
+                                         3 (a replay's seek back) the level started again, waiting for its map's start */
 static DWORD g_at_last_tick;
 static int g_at_saw_inactive;
+static DWORD g_at_offset, g_at_last;   /* (the level's ticks counted on across the game's own restarts of its tick) */
 /* (autotest) the game tick of the level H2N_AUTOSTART started, from its start; -1 before it: pictures, presses and the stop
    of a test keyed to this are at the same point of the game whatever the loading or the menus took */
 int __cdecl h2n_autotest_tick(void)
 {
 	DWORD time;
-	if (g_at_phase < 1 || h2n_v15) return -1;
+	if (g_at_phase < 1 || g_at_phase == 3 || h2n_v15) return -1;
 	time = *(DWORD *)0x510C54u;                             /* the game time globals (1.0): +0 active, +8 the tick */
 	if (g_at_phase == 1)
 	{
@@ -1333,17 +1433,86 @@ int __cdecl h2n_autotest_tick(void)
 	if (!time || !*(unsigned char *)time) return -1;
 	{
 		/* the game's tick starts again within the level (after its opening cutscene): keep counting on from where it was */
-		static DWORD offset, last;
 		DWORD tick = *(DWORD *)(time + 8);
-		if (tick < last)
+		if (tick < g_at_last)
 		{
-			offset += last + 1;
-			h2n_log("autotest: the game's tick started again (frame %u): level tick %lu from here\n", h2n_frames(), (unsigned long)offset);
+			g_at_offset += g_at_last + 1;
+			h2n_log("autotest: the game's tick started again (frame %u): level tick %lu from here\n", h2n_frames(), (unsigned long)g_at_offset);
 		}
-		last = tick;
-		return (int)(offset + tick);
+		g_at_last = tick;
+		return (int)(g_at_offset + tick);
 	}
 }
+/* (a replay's seek back, input.c) the level is started again: no level tick until its map starts (h2n_autotest_level_begin,
+   from game_map_begin), then they count from 0 as at its first start */
+void __cdecl h2n_autotest_level_restart(void) { if (g_at_phase >= 2) g_at_phase = 3; }
+void __cdecl h2n_autotest_level_begin(void)
+{
+	if (g_at_phase != 3) return;
+	g_at_phase = 2; g_at_offset = g_at_last = 0;
+	h2n_log("autotest: the level started again (frame %u); ticks count from 0\n", h2n_frames());
+}
+/* (a film, input.c: recorded from the menus, or replayed) its map has started and its game state is in place: the
+   level's ticks count from 0 at the game's tick now - a mission resumed from a save starts far into the game's own count */
+void __cdecl h2n_autotest_film_begin(void)
+{
+	DWORD time = *(DWORD *)0x510C54u, tick = time ? *(DWORD *)(time + 8) : 0;
+	if (h2n_v15) return;
+	g_at_phase = 2; g_at_offset = 0u - tick; g_at_last = tick;
+	h2n_log("autotest: a film's level started (frame %u, the game's tick %lu); its ticks count from 0\n", h2n_frames(), (unsigned long)tick);
+}
+static const char *g_at_path;
+void __cdecl h2n_autotest_film_end(void) { if (g_at_phase == 2 && !g_at_path) g_at_phase = 0; }   /* (a film's map over: no level ticks until the next; not in an autostarted run) */
+/* (input.c) recent films: settings.ini's recent_films (1 on, the default; 0 off) and recent_films_keep (how many, 20) */
+int __cdecl h2n_films_setting(int *keep)
+{
+	int on;
+	ini_load();
+	on = atoi(ini_get("recent_films", "1")) ? 1 : 0;
+	if (keep) { *keep = atoi(ini_get("recent_films_keep", "20")); if (*keep < 1) *keep = 1; if (*keep > 500) *keep = 500; }
+	return on;
+}
+/* (timing.c) the theatre's timeline at a film's start: settings.ini's theatre_timeline (1 on, the default; 0 off) */
+int __cdecl h2n_timeline_setting(void)
+{
+	ini_load();
+	return atoi(ini_get("theatre_timeline", "1")) ? 1 : 0;
+}
+static const char *g_at_path; static unsigned char *g_at_options;
+static int autostart_options(unsigned char *options, const char *path, unsigned *waited_p);
+static int g_at_film_seed_set, g_at_film_diff; static unsigned g_at_film_seed;   /* (theatre in the menu: the film's, not H2N_AUTOSEED / H2N_AUTODIFF) */
+/* (theatre in the menu, input.c) a film's level started from the main menu with its options - as H2N_AUTOSTART starts one,
+   so its ticks count from 0 and a seek back can start it again (h2n_autostart_again); 0 if no player is signed in */
+int __cdecl h2n_theatre_start_level(const char *map, int diff, unsigned seed)
+{
+	static char path[0x104];
+	static unsigned char options[0x1118 + 16];
+	unsigned waited = 1;
+	unsigned char *view = *(unsigned char **)H2N_VA(0x4e6948u, 0u);
+	if (h2n_v15 || !view || *(long *)(view + 8) != 3) return 0;
+	snprintf(path, sizeof(path), "scenarios\\solo\\%s\\%s", map, map);
+	g_at_film_seed_set = 1; g_at_film_seed = seed; g_at_film_diff = diff;
+	if (!autostart_options(options, path, &waited)) { g_at_film_seed_set = 0; return 0; }
+	g_at_last_tick = *(DWORD *)0x510C54u ? *(DWORD *)(*(DWORD *)0x510C54u + 8) : 0;
+	g_at_saw_inactive = 0;
+	g_at_phase = 1;
+	g_game_change(options);
+	g_at_path = path; g_at_options = options;
+	return 1;
+}
+/* (theatre in the menu, input.c) the main menu up with a player signed in: a film's level can be started */
+int __cdecl h2n_theatre_ready(void)
+{
+	long count = 0;
+	static unsigned char players[0x1000];                  /* (16 entries of 0xe4: player_slots_list_local_players clears them all) */
+	unsigned char address[8];
+	unsigned char *view = *(unsigned char **)H2N_VA(0x4e6948u, 0u);
+	if (h2n_v15 || !view || *(long *)(view + 8) != 3) return 0;
+	g_local_players(players, address, &count);
+	return count > 0;
+}
+/* (theatre in the menu) the film over and the main menu back: no level ticks counted until the next */
+void __cdecl h2n_theatre_level_over(void) { g_at_phase = 0; g_at_path = NULL; g_at_options = NULL; g_at_film_seed_set = 0; }
 void __cdecl h2n_autostart_poll(void)
 {
 	static int state = -1;            /* -1 not looked, 0 off/done, 1 waiting */
@@ -1352,8 +1521,6 @@ void __cdecl h2n_autostart_poll(void)
 	static char path[0x104];
 	static unsigned char options[0x1118 + 16];
 	unsigned char *view;
-	long count = 0, *entry;
-	unsigned char address[8];
 	const char *name;
 	if (state == 0) return;
 	if (state < 0)
@@ -1369,18 +1536,41 @@ void __cdecl h2n_autostart_poll(void)
 	}
 	view = *(unsigned char **)H2N_VA(0x4e6948u, 0u);          /* the game options (state at +8: 3 = the main menu) */
 	if (!view || *(long *)(view + 8) != 3) return;
-	memset(options, 0, sizeof(options));
+	if (!autostart_options(options, path, &waited)) return;
+	g_at_last_tick = *(DWORD *)0x510C54u ? *(DWORD *)(*(DWORD *)0x510C54u + 8) : 0;
+	g_at_phase = 1;
+	g_game_change(options);
+	g_at_path = path; g_at_options = options;
+	state = 0;
+}
+/* (a replay's seek back, input.c) the autostarted level loaded again from the start, with the same options: 0 if it was
+   never started */
+int __cdecl h2n_autostart_again(void)
+{
+	unsigned waited = 1;
+	if (!g_at_path || !autostart_options(g_at_options, g_at_path, &waited)) return 0;
+	h2n_autotest_level_restart();
+	g_game_change(g_at_options);
+	return 1;
+}
+static int autostart_options(unsigned char *options, const char *path, unsigned *waited_p)
+{
+	long count = 0, *entry;
+	unsigned char address[8];
+	unsigned waited = *waited_p;
+	memset(options, 0, 0x1118 + 16);
 	g_local_players(options + 0x2d4, address, &count);
 	if (count <= 0)
 	{
 		if (waited++ % 600 == 0) h2n_log("autotest: the main menu is up; waiting for a signed in player\n");
-		return;
+		*waited_p = waited;
+		return 0;
 	}
 	g_options_new(options);
 	options[0] = 1; options[1] = options[2] = options[3] = 0;              /* the state: campaign */
-	*(unsigned *)(options + 0x10) = (unsigned)h2n_env_int("H2N_AUTOSEED", 1); /* the random seed (the menu's: rand ^ ticks ^ time) */
+	*(unsigned *)(options + 0x10) = g_at_film_seed_set ? g_at_film_seed : (unsigned)h2n_env_int("H2N_AUTOSEED", 1); /* the random seed (the menu's: rand ^ ticks ^ time) */
 	strncpy((char *)options + 0x1c, path, 0x103);
-	*(short *)(options + 0x12a) = (short)h2n_env_int("H2N_AUTODIFF", 0);
+	*(short *)(options + 0x12a) = (short)(g_at_film_seed_set ? g_at_film_diff : h2n_env_int("H2N_AUTODIFF", 0));
 	entry = (long *)g_level_find(path);
 	*(long *)(options + 0x14) = entry ? entry[0] : 1;
 	*(long *)(options + 0x18) = entry ? entry[1] : -1;
@@ -1393,8 +1583,5 @@ void __cdecl h2n_autostart_poll(void)
 	options[0x12d] = count <= 1;                                             /* single player */
 	h2n_log("autotest: starting %s (level keys %ld %ld%s), difficulty %d, %ld player(s), seed %u\n", path, *(long *)(options + 0x14), *(long *)(options + 0x18),
 		entry ? "" : " - not in the campaign table", (int)*(short *)(options + 0x12a), count, *(unsigned *)(options + 0x10));
-	g_at_last_tick = *(DWORD *)0x510C54u ? *(DWORD *)(*(DWORD *)0x510C54u + 8) : 0;
-	g_at_phase = 1;
-	g_game_change(options);
-	state = 0;
+	return 1;
 }
