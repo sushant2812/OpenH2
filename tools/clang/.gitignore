@@ -5,3 +5,7 @@
 *_trace.txt
 bisect15_*.json
 __pycache__/
+bs6_list.txt
+film_*.out
+*_log.txt
+pd_*.txt
