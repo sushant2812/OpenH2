@@ -1,0 +1,7 @@
+# outputs the scripts write next to themselves
+*.map
+*.log
+*.out
+*_trace.txt
+bisect15_*.json
+__pycache__/
