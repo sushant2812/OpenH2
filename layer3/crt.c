@@ -40,6 +40,18 @@ void *__cdecl h2n_new(unsigned size) __asm__("??2@YAPAXI@Z");
 void *__cdecl h2n_new(unsigned size) { return h2n_calloc(size); }
 void __cdecl h2n_delete(void *p) __asm__("??3@YAXPAX@Z");
 void __cdecl h2n_delete(void *p) { h2n_free(p); }
+/* C++14 sized delete: clang calls operator delete(void *, size_t) where vc71 calls operator delete(void *).
+   The size is not needed: the same free */
+void __cdecl h2n_delete_sized(void *p, unsigned size) __asm__("??3@YAXPAXI@Z");
+void __cdecl h2n_delete_sized(void *p, unsigned size) { (void)size; h2n_free(p); }
+/* array new/delete: clang calls operator new[] / delete[] where vc71 calls operator new / delete (the game's arrays
+   are plain long/short ones: no cookie, so the same allocation) */
+void *__cdecl h2n_new_array(unsigned size) __asm__("??_U@YAPAXI@Z");
+void *__cdecl h2n_new_array(unsigned size) { return h2n_calloc(size); }
+void __cdecl h2n_delete_array(void *p) __asm__("??_V@YAXPAX@Z");
+void __cdecl h2n_delete_array(void *p) { h2n_free(p); }
+void __cdecl h2n_delete_array_sized(void *p, unsigned size) __asm__("??_V@YAXPAXI@Z");
+void __cdecl h2n_delete_array_sized(void *p, unsigned size) { (void)size; h2n_free(p); }
 typedef void (__thiscall *member_function)(void *);
 void __stdcall h2n_vector_constructor(void *p, unsigned size, int count, member_function construct, member_function destruct)
 	__asm__("??_L@YGXPAXIHP6EX0@Z1@Z");

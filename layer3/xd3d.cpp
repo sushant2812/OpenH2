@@ -184,7 +184,8 @@ static struct
 	D3DPIXELSHADERDEF pixel_program; bool has_pixel_program;
 	float constants[192][4];
 	D3DVIEWPORT8 viewport;
-	DWORD simple_states[0x800];
+	DWORD simple_states[0x800];		
+	
 	DWORD swaps;
 	DWORD program[136][4], program_start; bool program_selected;
 	D3DVERTEXATTRIBUTEFORMAT format; bool has_format;
@@ -862,6 +863,47 @@ void WINAPI D3DDevice_SetTextureState_ColorKeyColor(DWORD Stage, DWORD Value) { 
 void WINAPI D3DDevice_SetTextureState_TexCoordIndex(DWORD Stage, DWORD Value) { D3D__TextureState[Stage][D3DTSS_TEXCOORDINDEX] = Value; g_counters[C_STATE]++; }
 void WINAPI D3DDevice_SetTextureState_BumpEnv(DWORD Stage, D3DTEXTURESTAGESTATETYPE Type, DWORD Value) { D3D__TextureState[Stage][Type] = Value; g_counters[C_STATE]++; }
 
+/* ---- calls for game code built with upstream's headers (port/platform) instead of the SDK's ----
+ * The SDK's headers make these inline: the game's code stores into D3D__RenderState and the other tables itself, or
+ * picks the call for each state at compile time. Upstream's headers declare them as calls. Each one here is the
+ * SDK's own inline function, compiled once, so it does exactly what the inline code in the game did. The link takes
+ * these under upstream's names (/alternatename: only used where something calls that name, so builds whose game code
+ * is all on the SDK's headers are unchanged). When this file leaves the SDK too, the dispatch has to be written out. */
+extern "C" {
+void WINAPI port_gfx_SetRenderState(D3DRENDERSTATETYPE State, DWORD Value) { D3DDevice_SetRenderState(State, Value); }
+void WINAPI port_gfx_GetRenderState(D3DRENDERSTATETYPE State, DWORD *pValue) { D3DDevice_GetRenderState(State, pValue); }
+void WINAPI port_gfx_SetTextureStageState(DWORD Stage, D3DTEXTURESTAGESTATETYPE Type, DWORD Value) { D3DDevice_SetTextureStageState(Stage, Type, Value); }
+void WINAPI port_gfx_GetTextureStageState(DWORD Stage, D3DTEXTURESTAGESTATETYPE Type, DWORD *pValue) { D3DDevice_GetTextureStageState(Stage, Type, pValue); }
+void WINAPI port_gfx_SetVertexShaderConstant(INT Register, CONST void *pConstantData, DWORD ConstantCount) { D3DDevice_SetVertexShaderConstant(Register, pConstantData, ConstantCount); }
+void WINAPI port_gfx_SetVertexShaderConstantFast(INT Register, CONST void *pConstantData, DWORD ConstantCount) { D3DDevice_SetVertexShaderConstantFast(Register, pConstantData, ConstantCount); }
+/* the SDK's is fastcall, upstream declares it stdcall */
+void WINAPI port_gfx_SetRenderState_Simple(DWORD Method, DWORD Value) { D3DDevice_SetRenderState_Simple(Method, Value); }
+void WINAPI port_gfx_Texture_Register(D3DTexture *pThis, void *pBase) { D3DTexture_Register(pThis, pBase); }
+void WINAPI port_gfx_Texture_UnlockRect(D3DTexture *pThis, UINT Level) { D3DTexture_UnlockRect(pThis, Level); }
+void WINAPI port_gfx_Surface_UnlockRect(D3DSurface *pThis) { D3DSurface_UnlockRect(pThis); }
+void WINAPI port_gfx_CubeTexture_UnlockRect(D3DCubeTexture *pThis, D3DCUBEMAP_FACES FaceType, UINT Level) { D3DCubeTexture_UnlockRect(pThis, FaceType, Level); }
+void WINAPI port_gfx_VolumeTexture_UnlockBox(D3DVolumeTexture *pThis, UINT Level) { D3DVolumeTexture_UnlockBox(pThis, Level); }
+void WINAPI port_gfx_Palette_Unlock(D3DPalette *pThis) { D3DPalette_Unlock(pThis); }
+/* as the SDK's device methods: the result upstream declares void (the game never reads it) */
+void WINAPI port_gfx_GetBackBuffer(INT BackBuffer, DWORD UnusedType, D3DSurface **ppBackBuffer) { *ppBackBuffer = D3DDevice_GetBackBuffer2(BackBuffer); }
+void WINAPI port_gfx_GetDepthStencilSurface(D3DSurface **ppZStencilSurface) { *ppZStencilSurface = D3DDevice_GetDepthStencilSurface2(); }
+}
+#pragma comment(linker, "/alternatename:_D3DDevice_SetRenderState@8=_port_gfx_SetRenderState@8")
+#pragma comment(linker, "/alternatename:_D3DDevice_GetRenderState@8=_port_gfx_GetRenderState@8")
+#pragma comment(linker, "/alternatename:_D3DDevice_SetTextureStageState@12=_port_gfx_SetTextureStageState@12")
+#pragma comment(linker, "/alternatename:_D3DDevice_GetTextureStageState@12=_port_gfx_GetTextureStageState@12")
+#pragma comment(linker, "/alternatename:_D3DDevice_SetVertexShaderConstant@12=_port_gfx_SetVertexShaderConstant@12")
+#pragma comment(linker, "/alternatename:_D3DDevice_SetVertexShaderConstantFast@12=_port_gfx_SetVertexShaderConstantFast@12")
+#pragma comment(linker, "/alternatename:_D3DDevice_SetRenderState_Simple@8=_port_gfx_SetRenderState_Simple@8")
+#pragma comment(linker, "/alternatename:_D3DTexture_Register@8=_port_gfx_Texture_Register@8")
+#pragma comment(linker, "/alternatename:_D3DTexture_UnlockRect@8=_port_gfx_Texture_UnlockRect@8")
+#pragma comment(linker, "/alternatename:_D3DSurface_UnlockRect@4=_port_gfx_Surface_UnlockRect@4")
+#pragma comment(linker, "/alternatename:_D3DCubeTexture_UnlockRect@12=_port_gfx_CubeTexture_UnlockRect@12")
+#pragma comment(linker, "/alternatename:_D3DVolumeTexture_UnlockBox@8=_port_gfx_VolumeTexture_UnlockBox@8")
+#pragma comment(linker, "/alternatename:_D3DPalette_Unlock@4=_port_gfx_Palette_Unlock@4")
+#pragma comment(linker, "/alternatename:_D3DDevice_GetBackBuffer@12=_port_gfx_GetBackBuffer@12")
+#pragma comment(linker, "/alternatename:_D3DDevice_GetDepthStencilSurface@4=_port_gfx_GetDepthStencilSurface@4")
+
 /* viewport and targets */
 void WINAPI D3DDevice_SetViewport(CONST D3DVIEWPORT8 *pViewport) { sync(); if (pViewport) TRACE(("  d3d SetViewport %lu %lu %lu %lu %g %g\n", pViewport->X, pViewport->Y, pViewport->Width, pViewport->Height, pViewport->MinZ, pViewport->MaxZ)); if (pViewport) g_d3d.viewport = *pViewport; g_counters[C_STATE]++; }
 void WINAPI D3DDevice_GetViewport(D3DVIEWPORT8 *pViewport) { *pViewport = g_d3d.viewport; }
@@ -1457,6 +1499,12 @@ namespace D3D
 			level_bytes(&l, level, &w, &h, &d, &row);
 			*bits = level_memory(container, &l, (DWORD)face, level);
 			*pitch = row; *width = w; *height = h; *slice = row * h;
+		}
+		/* the same, under the name game code built with upstream's headers calls: they give the face as a DWORD */
+		void __stdcall FindSurfaceWithinTexture(D3DPixelContainer *container, DWORD face, unsigned int level,
+			BYTE **bits, DWORD *pitch, DWORD *width, DWORD *height, DWORD *slice)
+		{
+			FindSurfaceWithinTexture(container, (D3DCUBEMAP_FACES)face, level, bits, pitch, width, height, slice);
 		}
 	}
 }

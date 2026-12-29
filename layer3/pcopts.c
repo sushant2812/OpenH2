@@ -1154,7 +1154,7 @@ static void PC_FASTCALL pc_cache_scale(void)
 }
 static int cache_log_install(void)
 {
-	for (unsigned i = 0; i < 0x40; i++)
+	for (unsigned i = 0; i < 0x100; i++)     /* (clang's call is at +0x60) */
 	{
 		unsigned char *call = (unsigned char *)g_cache_update + i;
 		DWORD was;
