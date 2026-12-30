@@ -105,15 +105,16 @@ groups = [(n, [o for o in g if o not in C13]) for n, g in groups]
 log('round 3 (actor +0x144 masked): %d objects, %d left out' % (len(all_objs), len(C13)))
 acc = []          # files that passed together so far: always in the link from here on
 culprits = []
-def find2(objs, label):
-    """the objects of OBJS that part the state when linked with ACC"""
-    r = test(acc + objs, label)
+def find2(objs, label, ctx=()):
+    """the objects of OBJS that part the state when linked with ACC and CTX. The second half is tested with the first
+    half's clean files in the link too, so a pair split by the halving still parts there (its second file is the culprit)"""
+    r = test(acc + list(ctx) + objs, label)
     if r['clean']: return []
     if len(objs) == 1:
         log('  CULPRIT', objs[0], r['diff']); return list(objs)
     h = len(objs) // 2
-    a = find2(objs[:h], label + 'a')
-    return a + find2([o for o in objs[h:]], label + 'b')
+    a = find2(objs[:h], label + 'a', ctx)
+    return a + find2([o for o in objs[h:]], label + 'b', list(ctx) + [o for o in objs[:h] if o not in a])
 for name, g in groups:
     if not g: continue
     bad = find2(g, name)
