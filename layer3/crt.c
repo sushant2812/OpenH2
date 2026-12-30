@@ -65,3 +65,30 @@ void __stdcall h2n_vector_destructor(void *p, unsigned size, int count, member_f
 {
 	for (int i = count - 1; i >= 0; i--) destruct((char *)p + i * size);
 }
+
+/* the XDK's interlocked functions under the names tools/clang/xdk_shim.h gives them: the XDK declares them with a
+   signature clang's builtins refuse, so a clang build of the layer's C++ files (xdsound) calls these */
+long __stdcall h2n_xdk_interlocked_increment(long volatile *p) __asm__("_xdk_InterlockedIncrement@4");
+long __stdcall h2n_xdk_interlocked_increment(long volatile *p) { return __sync_add_and_fetch(p, 1); }
+long __stdcall h2n_xdk_interlocked_decrement(long volatile *p) __asm__("_xdk_InterlockedDecrement@4");
+long __stdcall h2n_xdk_interlocked_decrement(long volatile *p) { return __sync_sub_and_fetch(p, 1); }
+long __stdcall h2n_xdk_interlocked_exchange(long volatile *p, long v) __asm__("_xdk_InterlockedExchange@8");
+long __stdcall h2n_xdk_interlocked_exchange(long volatile *p, long v) { return __atomic_exchange_n(p, v, __ATOMIC_SEQ_CST); }
+long __stdcall h2n_xdk_interlocked_exchange_add(long volatile *p, long v) __asm__("_xdk_InterlockedExchangeAdd@8");
+long __stdcall h2n_xdk_interlocked_exchange_add(long volatile *p, long v) { return __sync_fetch_and_add(p, v); }
+long __stdcall h2n_xdk_interlocked_compare_exchange(long volatile *p, long v, long comparand)
+	__asm__("_xdk_InterlockedCompareExchange@12");
+long __stdcall h2n_xdk_interlocked_compare_exchange(long volatile *p, long v, long comparand)
+{
+	return __sync_val_compare_and_swap(p, comparand, v);
+}
+
+/* the plain vector destructor iterator (??_I; ??_M above is the exception-handling one): vc71 objects call it for
+   arrays of objects with destructors (c_postgame_statistics_list's), and the clang build of main_menu no longer brings one;
+   vc71's main_menu defines one, so this copy is weak */
+void __stdcall h2n_vector_destructor_plain(void *p, unsigned size, int count, member_function destruct) __asm__("??_I@YGXPAXIHP6EX0@Z@Z")
+	__attribute__((weak));   /* weak: a vc71 game object that defines it wins */
+void __stdcall h2n_vector_destructor_plain(void *p, unsigned size, int count, member_function destruct)
+{
+	for (int i = count - 1; i >= 0; i--) destruct((char *)p + i * size);
+}

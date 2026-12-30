@@ -23,7 +23,16 @@ for c in $CSRC; do
 done
 export H2N_NOLAUNCHER=1 WINEDEBUG=-all
 XSRC="xd3d xdsound xsave selftest xpad"
+TC=/mnt/g/RecompProjects/Halo-2-Classic/tools/clang
 for c in $XSRC; do
+  if [ -n "$LAYER_CLANG" ]; then   # (LAYER_CLANG=1: clang instead of the SDK's CL.Exe; tools/clang/clang_layer.sh compares the two)
+    clang++ --target=i686-pc-windows-msvc -fms-compatibility-version=13.10 -msse -msse2 -std=gnu++14 -fms-extensions \
+      -fms-compatibility -fasm-blocks -Xclang -fno-wchar -fno-exceptions -fno-rtti -fms-omit-default-lib \
+      -fno-stack-protector -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -w -O2 \
+      -nobuiltininc -include $TC/xdk_shim.h -I$TC/clangcompat -idirafter /home/claude/sdk/xbox/include \
+      -c "$L/$c.cpp" -o "$B/$c.obj" > "$B/$c.cl.log" 2>&1 || { cat "$B/$c.cl.log"; exit 1; }
+    continue
+  fi
   (cd "$L" && INCLUDE='Z:\home\claude\sdk\xbox\include' /home/claude/xdkw/bin/vc71/CL.Exe /nologo /c /O2 /Zl /W3 \
     "$c.cpp" "/FoZ:\\mnt\\g\\RecompProjects\\h2c-build\\layerbuild_clangmix\\$c.obj" > "$B/$c.cl.log" 2>&1) || { cat "$B/$c.cl.log"; exit 1; }
   grep -E "error|warning C4(0|1|7)" "$B/$c.cl.log" | head -20 || true
@@ -48,12 +57,17 @@ llvm-nm $LAYER_OBJS 2>/dev/null | awk 'NF==3 && $2 ~ /^[TDBR]$/ {print $3}' | so
 echo '[]' > "$B/stubs_skip.json"
 for attempt in 1 2 3 4 5 6; do
   python3 -I /home/claude/scripts/mkstubs3.py "$N/unresolved3.json" "$B/defined.txt" "$B/stubs.S" "$B/stubs_typed.cpp" "$N/stub_returns.json" /home/claude/sdk/xbox/include "$B/stubs_skip.json"
-  if (cd "$B" && INCLUDE='Z:\home\claude\sdk\xbox\include' /home/claude/xdkw/bin/vc71/CL.Exe /nologo /c /O2 /Zl /W3 stubs_typed.cpp /Fostubs_typed.obj > stubs_typed.cl.log 2>&1); then break; fi
+  if [ -n "$LAYER_CLANG" ]; then
+    if (cd "$B" && clang++ --target=i686-pc-windows-msvc -fms-compatibility-version=13.10 -std=gnu++14 -fms-extensions \
+        -fms-compatibility -Xclang -fno-wchar -fno-exceptions -fno-rtti -fms-omit-default-lib -fno-stack-protector -w -O2 \
+        -nobuiltininc -include $TC/xdk_shim.h -I$TC/clangcompat -idirafter /home/claude/sdk/xbox/include \
+        -ferror-limit=0 -c stubs_typed.cpp -o stubs_typed.obj > stubs_typed.cl.log 2>&1); then break; fi
+  elif (cd "$B" && INCLUDE='Z:\home\claude\sdk\xbox\include' /home/claude/xdkw/bin/vc71/CL.Exe /nologo /c /O2 /Zl /W3 stubs_typed.cpp /Fostubs_typed.obj > stubs_typed.cl.log 2>&1); then break; fi
   python3 -I - "$B" << 'PY' || { head -20 "$B/stubs_typed.cl.log"; exit 1; }
 import json,re,sys
 b=sys.argv[1]; lines=json.load(open(b+'/stubs_typed.cpp.lines.json')); skip=set(json.load(open(b+'/stubs_skip.json'))); n=len(skip)
 for l in open(b+'/stubs_typed.cl.log',errors='replace'):
-    m=re.search(r'stubs_typed\.cpp\((\d+)\)\s*:\s*(?:fatal )?error',l)
+    m=re.search(r'stubs_typed\.cpp\((\d+)\)\s*:\s*(?:fatal )?error',l) or re.search(r'stubs_typed\.cpp:(\d+):\d+: (?:fatal )?error',l)
     if m and m.group(1) in lines: skip.add(lines[m.group(1)])
 json.dump(sorted(skip),open(b+'/stubs_skip.json','w'))
 print('typed stand-ins that do not compile, now plain:',len(skip)); sys.exit(0 if len(skip)>n else 1)

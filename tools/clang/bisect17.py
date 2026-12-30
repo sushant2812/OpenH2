@@ -1,4 +1,5 @@
-"""bisect17 (2026-12-29): the culprits of list30 on another recording. Env: B17_REC (recording, default
+"""bisect17 (2026-12-29): the culprits of list30 on another recording. Env: B17_LIST (lists/<name>.txt searched, default list30),
+B17_LINK (link script for that set's objects), B17_REC (recording, default
 03b_newmombasa_easy), B17_BASE (a list in lists/ always linked, or none), BS_STOP (tick, default 4000), BS_SKIP.
 Old notes from bisect15: the clang objects of list6 that are new since clang08 (the plan files rewrite.py now takes) and part the
 01b film from the run with only clang08's files. The 941 known-good files are always in the link.
@@ -14,9 +15,11 @@ REF = KEPT + r'\01b_spacestation_easy_20261226-051803_1_fast\trace.txt'     # ba
 STOP = int(os.environ.get('BS_STOP', '4000'))
 REC = os.environ.get('B17_REC', '03b_newmombasa_easy')
 BASEL = os.environ.get('B17_BASE', 'none')
+LISTN = os.environ.get('B17_LIST', 'list30')   # the clang files searched
+LINK = os.environ.get('B17_LINK', SW + '/mix17_link.sh')   # a link script whose object folder holds them (build_set.sh writes /home/claude/DIR/link.sh)
 sys.path.insert(0, H + r'\scripts'); import determinism as d
 ref = d.load_trace(S + r'\bisect17_%s_%s_reference_trace.txt' % (REC.split('_')[0], BASEL), upto=STOP) if os.path.exists(S + r'\bisect17_%s_%s_reference_trace.txt' % (REC.split('_')[0], BASEL)) else None   # (a resumed search: the base run's kept trace)  # the no-clang run's own trace (set after it): with the same layer as every test
-RES = S + r'\bisect17_%s_%s_%d.json' % (REC.split('_')[0], BASEL, STOP)
+RES = S + r'\bisect17_%s_%s_%d%s.json' % (REC.split('_')[0], BASEL, STOP, '' if LISTN == 'list30' else '_' + LISTN)
 results = json.load(open(RES)) if os.path.exists(RES) else {}
 
 def log(*a):
@@ -47,7 +50,7 @@ def test(objs, label):
     while user_game():
         log('a game is running (%s): stopping the search' % user_game()); sys.exit(2)
     open(S + r'\bs6_list.txt', 'w', newline='\n').write('\n'.join(sorted(set(objs) | BASE)) + '\n')
-    r = subprocess.run(['wsl', 'sh', SW + '/mix17_link.sh', SW + '/bs6_list.txt', 'clangbs6'], capture_output=True, text=True)
+    r = subprocess.run(['wsl', 'sh', LINK, SW + '/bs6_list.txt', 'clangbs6'], capture_output=True, text=True)
     if 'linked' not in r.stdout:
         log('LINK FAILED', label, r.stdout[-800:], r.stderr[-400:]); sys.exit(1)
     r = subprocess.run([sys.executable, r'G:\RecompProjects\h2c-build\gamelock.py', sys.executable, 'scripts/determinism.py',
@@ -76,7 +79,7 @@ def find(objs, label):
     h = len(objs) // 2
     return find(objs[:h], label + 'a') + find(objs[h:], label + 'b')
 
-L6 = [l.strip() for l in open(S + r'\lists\list30.txt') if l.strip()]
+L6 = [l.strip() for l in open(S + r'\lists\%s.txt' % LISTN) if l.strip()]
 BASE = set() if BASEL == 'none' else set(l.strip() for l in open(S + r'\lists\%s.txt' % BASEL) if l.strip()) & set(L6)
 all_objs = [o for o in L6 if o not in BASE]
 SKIP = set(os.environ.get('BS_SKIP', '').split(',')) - {''}     # culprits already found: stay vc71
@@ -120,4 +123,4 @@ for name, g in groups:
 log('culprits found:', len(culprits), culprits)
 final = test(acc, 'all accepted')
 log('all accepted:', 'CLEAN' if final['clean'] else 'still parts: ' + final['diff'])
-json.dump({'culprits': culprits, 'accepted': acc, 'rest_clean': final['clean']}, open(S + r'\bisect17_result_%s_%s_%d.json' % (REC.split('_')[0], BASEL, STOP), 'w'))
+json.dump({'culprits': culprits, 'accepted': acc, 'rest_clean': final['clean']}, open(S + r'\bisect17_result_%s_%s_%d%s.json' % (REC.split('_')[0], BASEL, STOP, '' if LISTN == 'list30' else '_' + LISTN), 'w'))

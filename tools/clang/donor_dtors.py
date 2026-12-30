@@ -52,8 +52,10 @@ for k, name in enumerate(names):
     bad = []; relocs = []
     for va, symi, typ in s.relocs:
         t = c.by_index[symi]
-        if t.storage != 2 and t.name != name: bad.append(t.name)
-        relocs.append((va, t.name, typ))
+        tn = t.name
+        if t.storage != 2 and tn.startswith('??_E'): tn = '??_G' + tn[4:]   # (vc71's private ??_E: the link's ??_E=??_G alias)
+        elif t.storage != 2 and tn != name: bad.append(tn)
+        relocs.append((va, tn, typ))
     if bad: print('refers to file-private names, skipped:', name, f, bad[:4]); continue
     # the copy is named __donor_<name>; aliases.txt gets /alternatename:<name>=__donor_<name>, so the link takes it only
     # when no other object defines <name> (a vc71 copy wins)
