@@ -18,7 +18,9 @@ BASEL = os.environ.get('B17_BASE', 'none')
 LISTN = os.environ.get('B17_LIST', 'list30')   # the clang files searched
 LINK = os.environ.get('B17_LINK', SW + '/mix17_link.sh')   # a link script whose object folder holds them (build_set.sh writes /home/claude/DIR/link.sh)
 sys.path.insert(0, H + r'\scripts'); import determinism as d
-ref = d.load_trace(S + r'\bisect17_%s_%s_reference_trace.txt' % (REC.split('_')[0], BASEL), upto=STOP) if os.path.exists(S + r'\bisect17_%s_%s_reference_trace.txt' % (REC.split('_')[0], BASEL)) else None   # (a resumed search: the base run's kept trace)  # the no-clang run's own trace (set after it): with the same layer as every test
+REFP = S + r'\bisect17_%s_%s_%d_reference_trace.txt' % (REC.split('_')[0], BASEL, STOP)   # (keyed by the stop tick: a shorter search's reference compares nothing past its own stop)
+ref = d.load_trace(REFP, upto=STOP) if os.path.exists(REFP) else None   # (a resumed search: the base run's kept trace)
+if ref and max(ref) < STOP - 5: ref = None   # (one that ends early is no reference: the base run again)
 RES = S + r'\bisect17_%s_%s_%d%s.json' % (REC.split('_')[0], BASEL, STOP, '' if LISTN == 'list30' else '_' + LISTN)
 results = json.load(open(RES)) if os.path.exists(RES) else {}
 
@@ -63,7 +65,7 @@ def test(objs, label):
     global ref
     if ref is None:
         ref = d.load_trace(run1 + r'\trace.txt', upto=STOP)
-        import shutil; shutil.copy(run1 + r'\trace.txt', S + r'\bisect17_%s_%s_reference_trace.txt' % (REC.split('_')[0], BASEL))
+        import shutil; shutil.copy(run1 + r'\trace.txt', REFP)
     diff = compare(run1 + r'\trace.txt')
     res = {'clean': diff is None, 'diff': diff, 'n': len(objs), 'self_same': same}
     results[key] = res; json.dump(results, open(RES, 'w'))
