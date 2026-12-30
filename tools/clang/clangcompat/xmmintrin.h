@@ -11,7 +11,7 @@
 #ifndef _MMINTRIN_H_INCLUDED
 #include <mmintrin.h>
 #endif
-#ifndef _INC_MALLOC
+#if !defined(_INC_MALLOC) && __has_include(<malloc.h>)   /* (the XDK has it; upstream's port/compat does not - clangcl_port2) */
 #include <malloc.h>
 #endif
 

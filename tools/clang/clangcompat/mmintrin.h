@@ -3,7 +3,8 @@
    (@_m_paddw@16 ...). Each one here gives the instruction's result word by word: paddw/psubw wrap at 16 bits,
    pcmpgtw is a signed compare giving 0xffff or 0, pand is a bitwise and. _m_empty is emms, as vc71 emits it. */
 #include_next <mmintrin.h>
-#ifndef H2C_MMINTRIN_COMPAT
+/* (with upstream's port/compat headers - clangcl_port2 - its mmintrin.h already writes these out element by element) */
+#if !defined(H2C_MMINTRIN_COMPAT) && !defined(PORT_MMINTRIN_H)
 #define H2C_MMINTRIN_COMPAT
 
 static __inline __m64 h2c_m_paddw(__m64 a, __m64 b)
