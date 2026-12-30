@@ -44,6 +44,40 @@ def compare(path):
         if what: return 'tick %d: %s' % (t, ', '.join(what[:6]))
     return None
 
+PAR = os.environ.get('BS_PAR') == '1'   # (two different sets side by side, one run each: twice the tests in the same time)
+def run_pair(sets):
+    """(BS_PAR) two uncached sets [(objs, label), (objs, label)] linked as clangbsA and clangbsB and played side by side, one
+    run each; each run's trace compared with the reference. The base run (the reference) stays two runs of one build."""
+    for e in sets:
+        key = ','.join(sorted(e[0]))
+        if key in results: return
+    if os.path.exists(S + r'\bisect17.stop'):
+        log('bisect17.stop found: stopping between tests'); sys.exit(3)
+    if user_game():
+        log('a game is running (%s): stopping the search' % user_game()); sys.exit(2)
+    for (objs, label), n in zip(sets, ('clangbsA', 'clangbsB')):
+        open(S + r'\bs6_list.txt', 'w', newline='\n').write('\n'.join(sorted(set(objs) | BASE)) + '\n')
+        r = subprocess.run(['wsl', 'sh', LINK, SW + '/bs6_list.txt', n], capture_output=True, text=True)
+        if 'linked' not in r.stdout:
+            log('LINK FAILED', label, r.stdout[-800:], r.stderr[-400:]); sys.exit(1)
+    r = subprocess.run([sys.executable, r'G:\RecompProjects\h2c-build\gamelock.py', sys.executable, 'scripts/determinism.py',
+                        REC, '--exes', 'H2C_clangbsA_test.exe,H2C_clangbsB_test.exe', '--conditions', 'fast,fast', '--stop', str(STOP), '--parallel'],
+                       cwd=H, capture_output=True, text=True)
+    for (objs, label), k in zip(sets, (1, 2)):
+        run = H + r'\launcher\autotest\determinism\%s\%d_fast' % (REC, k)
+        if not re.search(r'%d_fast\s+\d+ ticks' % k, r.stdout) or not os.path.exists(run + r'\trace.txt'):
+            log('NO RUN', label, r.stdout[-1500:]); sys.exit(1)
+        diff = compare(run + r'\trace.txt')
+        results[','.join(sorted(objs))] = {'clean': diff is None, 'diff': diff, 'n': len(objs), 'self_same': None}
+        log('%-28s n=%-4d %s  (paired)' % (label, len(objs), 'CLEAN' if diff is None else 'PARTS ' + diff))
+    json.dump(results, open(RES, 'w'))
+
+def prefetch(sets):
+    """(BS_PAR) the test needed now and a likely next one, side by side, when neither is known yet"""
+    if not PAR or ref is None: return
+    sets = [(list(o), l) for o, l in sets if ','.join(sorted(o)) not in results]
+    if len(sets) == 2 and ','.join(sorted(sets[0][0])) != ','.join(sorted(sets[1][0])): run_pair(sets)
+
 def test(objs, label):
     key = ','.join(sorted(objs))
     if key in results: return results[key]
@@ -108,19 +142,29 @@ culprits = []
 def find2(objs, label, ctx=()):
     """the objects of OBJS that part the state when linked with ACC and CTX. The second half is tested with the first
     half's clean files in the link too, so a pair split by the halving still parts there (its second file is the culprit)"""
+    if len(objs) > 1:   # (this set's test, and its first half's, needed next if it parts)
+        prefetch([(acc + list(ctx) + objs, label), (acc + list(ctx) + objs[:len(objs) // 2], label + 'a')])
     r = test(acc + list(ctx) + objs, label)
     if r['clean']: return []
     if len(objs) == 1:
         log('  CULPRIT', objs[0], r['diff']); return list(objs)
     h = len(objs) // 2
-    a = find2(objs[:h], label + 'a', ctx)
-    return a + find2([o for o in objs[h:]], label + 'b', list(ctx) + [o for o in objs[:h] if o not in a])
-for name, g in groups:
-    if not g: continue
+    left, right = objs[:h], objs[h:]
+    if len(right) > 1:    # (the left half's test, and the first test of the right half if the left is clean)
+        prefetch([(acc + list(ctx) + left, label + 'a'), (acc + list(ctx) + left + right[:len(right) // 2], label + 'ba')])
+    elif len(left) > 1:   # (or the left half's own first half)
+        prefetch([(acc + list(ctx) + left, label + 'a'), (acc + list(ctx) + left[:len(left) // 2], label + 'aa')])
+    a = find2(left, label + 'a', ctx)
+    return a + find2(list(right), label + 'b', list(ctx) + [o for o in left if o not in a])
+live = [(n, g) for n, g in groups if g]
+for i, (name, g) in enumerate(live):
+    if i + 1 < len(live):   # (this group's test and the next one's, if this one is clean)
+        prefetch([(acc + g, name), (acc + g + live[i + 1][1], live[i + 1][0])])
     bad = find2(g, name)
     culprits += bad
     acc += [o for o in g if o not in bad]
     if bad:
+        if i + 1 < len(live): prefetch([(list(acc), name + ' accepted'), (acc + live[i + 1][1], live[i + 1][0])])
         r = test(list(acc), name + ' accepted')
         if not r['clean']: log('  accepted set parts after', name, '- the halving missed a pair'); sys.exit(4)
 log('culprits found:', len(culprits), culprits)

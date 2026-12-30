@@ -5,6 +5,6 @@ L=$1; shift
 export MSYS2_ENV_CONV_EXCL=B17_LINK B17_BASE=none B17_LIST=$L B17_LINK=/home/claude/clangmix12/link.sh
 for r in "$@"; do
   rec=${r%%:*}; stop=${r#*:}; tag=${rec%%_*}
-  B17_REC=$rec BS_STOP=$stop python bisect17.py > bisect17_${tag}_${stop}_$L.out 2>&1 || { echo "search $rec stopped ($?)"; exit 1; }
+  B17_REC=$rec BS_STOP=$stop python bisect17.py >> bisect17_${tag}_${stop}_$L.out 2>&1 || { echo "search $rec stopped ($?)"; exit 1; }
   grep "culprits found" bisect17_${tag}_${stop}_$L.out | sed "s/^/$tag $stop: /"
 done

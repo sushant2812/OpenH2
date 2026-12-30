@@ -244,6 +244,12 @@ def mirror_sync(home):
             shutil.copy(src, dst)
 
 
+def exe_for(args, i):
+    """(--exes) run i's program: the i-th of the list, else --exe"""
+    exes = [e for e in (args.exes or "").split(",") if e]
+    return exes[i % len(exes)] if exes else args.exe
+
+
 def check_recording(name, conditions, args, say):
     path, fields, rec_env, minutes = recording(name)
     base = os.path.splitext(os.path.basename(path))[0]
@@ -261,10 +267,10 @@ def check_recording(name, conditions, args, say):
             say("  " + recenv.restore_for(path))             # (once, before any run holds the files open)
             for i, (d, (c, env)) in enumerate(zip(dirs, conditions)):
                 home = mirror(i + 1) if i else None
-                say("  run %s: %s %s%s" % (os.path.basename(d), args.exe, " ".join("%s=%s" % kv for kv in env.items()), " (in %s)" % home if home else ""))
-                def one(d=d, c=c, env=env, home=home):
+                say("  run %s: %s %s%s" % (os.path.basename(d), exe_for(args, i), " ".join("%s=%s" % kv for kv in env.items()), " (in %s)" % home if home else ""))
+                def one(d=d, c=c, env=env, home=home, exe=exe_for(args, i)):
                     try:
-                        took[d] = run(args.exe, d, rec_env, c, env, args, minutes, home=home, restore=False)
+                        took[d] = run(exe, d, rec_env, c, env, args, minutes, home=home, restore=False)
                     except Exception as e:      # (said, not lost with the thread)
                         say("  run %s FAILED: %r" % (os.path.basename(d), e))
                 t = threading.Thread(target=one)
@@ -275,9 +281,9 @@ def check_recording(name, conditions, args, say):
                 t.join()
             say("    %s (alongside each other)" % ", ".join("%s %.0f s" % (os.path.basename(d), took.get(d, 0)) for d in dirs))
         else:
-            for d, (c, env) in zip(dirs, conditions):
-                say("  run %s: %s %s" % (os.path.basename(d), args.exe, " ".join("%s=%s" % kv for kv in env.items())))
-                took = run(args.exe, d, rec_env, c, env, args, minutes)
+            for i, (d, (c, env)) in enumerate(zip(dirs, conditions)):
+                say("  run %s: %s %s" % (os.path.basename(d), exe_for(args, i), " ".join("%s=%s" % kv for kv in env.items())))
+                took = run(exe_for(args, i), d, rec_env, c, env, args, minutes)
                 say("    %.0f s" % took)
 
     upto = args.stop if args.stop else None
@@ -375,6 +381,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("recordings", nargs="*", help="names in launcher\\recordings or paths (default: all of them)")
     ap.add_argument("--exe", default="H2C_autotest.exe")
+    ap.add_argument("--exes", default="", help="a comma list: run i plays the i-th (two builds side by side; their runs compared as usual)")
     ap.add_argument("--conditions", default="fast,fast,realtime,busy")
     ap.add_argument("--stop", type=int, default=0, help="the level tick to stop at (default: the recording's end)")
     ap.add_argument("--timeout", type=int, default=900)
@@ -388,8 +395,9 @@ def main():
     if len(conditions) < 2:
         sys.exit("at least two conditions are needed to compare")
     names = args.recordings or sorted(f[:-4] for f in os.listdir(RECORDINGS) if f.endswith(".rec"))
-    if not os.path.exists(os.path.join(LAUNCHER, args.exe)):
-        sys.exit("no %s in %s" % (args.exe, LAUNCHER))
+    for e in [e for e in (args.exes or "").split(",") if e] or [args.exe]:
+        if not os.path.exists(os.path.join(LAUNCHER, e)):
+            sys.exit("no %s in %s" % (e, LAUNCHER))
 
     report = []
     say = lambda s="": (print(s, flush=True), report.append(s))  # noqa: E731

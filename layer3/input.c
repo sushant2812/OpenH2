@@ -962,6 +962,10 @@ static void trace_pools(FILE *out, int tick)
 		       index): unknown02 is the pathfinder's stack padding, which holds what the resource cache's allocator
 		       (physical_memory_allocator_reserve, its least-recently-used candidates) left there, and that follows the frames drawn */
 			int actor = each == 0x888 && !strcmp(name, "actor");
+			/* the effect's owner (s_effect_owner at +0x4c: long, long, short) is copied in whole from the caller's
+			   parameters, and the short's padding (+0x56) holds the caller's stack leftovers (seen: 02bf against 02df, with
+			   the state and every other word the same) - it parts builds whose code is laid out otherwise */
+			int effect = each == 0x190 && !strcmp(name, "effect");
 			/* the antennas (flexible_chain.cpp) are stepped by the frame update (game_loop_frame_update ->
 			   antennas_chains_advance_all(frame seconds)) and caught up when drawn, and nothing but their own drawing reads
 			   them: only the header is hashed (salt, fixed, tag, object), not the frame-counted idle_ticks (+6), the
@@ -1014,6 +1018,7 @@ static void trace_pools(FILE *out, int tick)
 				   NONE counts without its high short, the padding or short beside it; the check only loses ffffffff against
 				   0000ffff there) */
 				if (actor && (w & 0xffffu) == 0xffffu) w = 0xffffu;
+				if (effect && o == 0x54) w &= 0xffffu;
 				if (w >= 0x596000u && w < 0x2000000u) w = 0x1a6e1a6eu;
 				if (antenna && o >= 0x10) continue;
 				if (antenna && o == 4) w &= 0xffffu;
