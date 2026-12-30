@@ -23,12 +23,14 @@ for c in $CSRC; do
 done
 export H2N_NOLAUNCHER=1 WINEDEBUG=-all
 XSRC="xd3d xdsound xsave selftest xpad"
+# LAYER_CLANG=1: every layer C++ file (and stubs_typed) by clang; or a comma list of them, e.g. LAYER_CLANG=xd3d,stubs_typed
+lc() { [ "$LAYER_CLANG" = 1 ] && return 0; case ",$LAYER_CLANG," in *",$1,"*) return 0;; esac; return 1; }
 TC=/mnt/g/RecompProjects/Halo-2-Classic/tools/clang
 for c in $XSRC; do
-  if [ -n "$LAYER_CLANG" ]; then   # (LAYER_CLANG=1: clang instead of the SDK's CL.Exe; tools/clang/clang_layer.sh compares the two)
+  if lc $c; then   # (LAYER_CLANG=1: clang instead of the SDK's CL.Exe; tools/clang/clang_layer.sh compares the two)
     clang++ --target=i686-pc-windows-msvc -fms-compatibility-version=13.10 -msse -msse2 -std=gnu++14 -fms-extensions \
       -fms-compatibility -fasm-blocks -Xclang -fno-wchar -fno-exceptions -fno-rtti -fms-omit-default-lib \
-      -fno-stack-protector -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -w -O2 \
+      -fno-stack-protector -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -w -O2 $LAYER_CLANG_FLAGS \
       -nobuiltininc -include $TC/xdk_shim.h -I$TC/clangcompat -idirafter /home/claude/sdk/xbox/include \
       -c "$L/$c.cpp" -o "$B/$c.obj" > "$B/$c.cl.log" 2>&1 || { cat "$B/$c.cl.log"; exit 1; }
     continue
@@ -57,7 +59,7 @@ llvm-nm $LAYER_OBJS 2>/dev/null | awk 'NF==3 && $2 ~ /^[TDBR]$/ {print $3}' | so
 echo '[]' > "$B/stubs_skip.json"
 for attempt in 1 2 3 4 5 6; do
   python3 -I /home/claude/scripts/mkstubs3.py "$N/unresolved3.json" "$B/defined.txt" "$B/stubs.S" "$B/stubs_typed.cpp" "$N/stub_returns.json" /home/claude/sdk/xbox/include "$B/stubs_skip.json"
-  if [ -n "$LAYER_CLANG" ]; then
+  if lc stubs_typed; then
     if (cd "$B" && clang++ --target=i686-pc-windows-msvc -fms-compatibility-version=13.10 -std=gnu++14 -fms-extensions \
         -fms-compatibility -Xclang -fno-wchar -fno-exceptions -fno-rtti -fms-omit-default-lib -fno-stack-protector -w -O2 \
         -nobuiltininc -include $TC/xdk_shim.h -I$TC/clangcompat -idirafter /home/claude/sdk/xbox/include \

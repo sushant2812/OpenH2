@@ -386,19 +386,26 @@ static HRESULT set_i3dl2_reverb(DWORD effect, const DSI3DL2LISTENER *listener)
 	apu_gp_unlock();
 	return DS_OK;
 }
-static void raw_iir2(FLOAT frequency, FLOAT q, FLOAT gain, DWORD *words)
+/* The retail routine takes the words in esi and pops its three arguments. A naked thunk, so that the call is an
+   ordinary stdcall one to the compiler: clang does not count a call inside an __asm block as writing eax, ecx and
+   edx, and kept a value in eax across it (CL.Exe assumed the call wrote every register). */
+__declspec(naked) static void __stdcall call_raw_iir2(DWORD fn, DWORD *words, FLOAT frequency, FLOAT q, FLOAT gain)
 {
-	DWORD fn = RETAIL_RAW_IIR2;
 	__asm
 	{
 		push esi
-		mov esi, words
-		push gain
-		push q
-		push frequency
-		call fn
+		mov esi, [esp + 12]          /* words */
+		push dword ptr [esp + 24]    /* gain */
+		push dword ptr [esp + 24]    /* q */
+		push dword ptr [esp + 24]    /* frequency */
+		call dword ptr [esp + 20]    /* fn */
 		pop esi
+		ret 20
 	}
+}
+static void raw_iir2(FLOAT frequency, FLOAT q, FLOAT gain, DWORD *words)
+{
+	call_raw_iir2(RETAIL_RAW_IIR2, words, frequency, q, gain);
 }
 
 static bool load_image(const BYTE *image, DWORD image_size)
