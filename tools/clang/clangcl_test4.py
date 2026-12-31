@@ -3,7 +3,8 @@ Writes only under OUT. Usage: clangcl_test4.py [jobs] [file.cpp ...]   (no files
 import sys, os, json, subprocess, time, re
 from concurrent.futures import ThreadPoolExecutor
 root = '/mnt/g/RecompProjects/h2c-build/halo2-decompiled-latest'
-out = os.environ.get('CL_OUT', '/home/claude/clangtest4')       # (CL_OUT, CL_FU: another output folder, another float step)
+out = os.environ.get('CL_OUT', '/home/claude/clangtest4')       # (CL_OUT, CL_FU: another output folder, another float step;
+# CL_PRE_INCLUDE: a header read first, see choice_compile.sh)
 S = '/mnt/g/RecompProjects/Halo-2-Classic/tools/clang'
 FU = os.environ.get('CL_FU', '/home/claude/upfloat/port/compat/float_unit.py')
 jobs = int(sys.argv[1]) if len(sys.argv) > 1 else 6
@@ -20,7 +21,7 @@ base = ['clang++', '--target=i686-pc-windows-msvc', '-fms-compatibility-version=
         '-mllvm', '-enable-load-in-loop-pre=false',
         '-Wno-error=address-of-temporary', '-Wno-c++11-narrowing', '-w', '-ferror-limit=30',
         '-Xclang', '-fdefault-calling-conv=fastcall', '-nobuiltininc', '-include', S + '/xdk_shim.h',
-        '-I' + S + '/clangcompat', '-I' + os.path.join(root, 'include'), '-I' + os.path.join(root, 'src'), '-idirafter', xinc]
+        '-I' + S + '/clangcompat'] + (['-include', os.environ['CL_PRE_INCLUDE']] if os.environ.get('CL_PRE_INCLUDE') else []) + ['-I' + os.path.join(root, 'include'), '-I' + os.path.join(root, 'src'), '-idirafter', xinc]
 
 def level(fl):
     u = [f.upper() for f in fl]

@@ -3,9 +3,9 @@ Compile the decomp with clang (GNU driver, Microsoft layout) through upstream's 
 Writes only under OUT. Usage: clangcl_test4.py [jobs] [file.cpp ...]   (no files: every game file)"""
 import sys, os, json, subprocess, time, re
 from concurrent.futures import ThreadPoolExecutor
-root = '/mnt/g/RecompProjects/h2c-build/halo2-decompiled-latest'; out = '/home/claude/clangport2'
+root = '/mnt/g/RecompProjects/h2c-build/halo2-decompiled-latest'; out = os.environ.get('CL_OUT', '/home/claude/clangport2')
 S = '/mnt/g/RecompProjects/Halo-2-Classic/tools/clang'
-FU = '/home/claude/upfloat/port/compat/float_unit.py'
+FU = os.environ.get('CL_FU', '/home/claude/upfloat/port/compat/float_unit.py')
 jobs = int(sys.argv[1]) if len(sys.argv) > 1 else 6
 only = sys.argv[2:]
 os.makedirs(out + '/obj', exist_ok=True)

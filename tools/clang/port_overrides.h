@@ -3,3 +3,6 @@
 #ifdef __assume
 #undef __assume
 #endif
+
+/* the XDK's names for upstream's type tags and device tables */
+#include "port_names.h"
