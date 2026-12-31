@@ -9,3 +9,7 @@ bs6_list.txt
 film_*.out
 *_log.txt
 pd_*.txt
+# (a search's per-test results: every test's whole file list; its summary bisect1*_result_*.json is kept)
+bisect1*_*.json
+!bisect1*_result_*.json
+bs*_list.txt
