@@ -1233,7 +1233,9 @@ static unsigned streaming_install(void)
 		{
 			unsigned char *call = (unsigned char *)functions[f] + i;
 			DWORD was;
-			if (call[0] != 0xe8 || call + 5 + *(long *)(call + 1) != (unsigned char *)g_texture_fetch) continue;
+			/* a call, or (clang: surface_bitmap_texture, bitmap_get_texture_at_bias) the tail jump that ends the function -
+			   same arguments, so pc_texture_fetch takes either */
+			if ((call[0] != 0xe8 && call[0] != 0xe9) || call + 5 + *(long *)(call + 1) != (unsigned char *)g_texture_fetch) continue;
 			if (!VirtualProtect(call + 1, 4, PAGE_EXECUTE_READWRITE, &was)) continue;
 			*(long *)(call + 1) = (long)((unsigned char *)pc_texture_fetch - (call + 5));
 			VirtualProtect(call + 1, 4, was, &was);
@@ -1322,6 +1324,7 @@ static void bars_install(void)
 void h2n_pc_install(void)
 {
 	static const unsigned char pool_size[] = { 0x6a, 0x04, 0x6a, 0x02, 0x33, 0xdb, 0x5a };   /* push 4; push 2; xor ebx, ebx; pop edx */
+	static const unsigned char pool_size_clang[] = { 0xba, 0x02, 0x00, 0x00, 0x00, 0x6a, 0x04 };   /* (clang) mov edx, 2; push 4 */
 	unsigned char *at = NULL;
 	void *unused;
 	DWORD was;
@@ -1329,7 +1332,10 @@ void h2n_pc_install(void)
 	bars_install();
 	if (off && (!strcmp(off, "0") || !_stricmp(off, "off"))) { h2n_log("PC Options: off (H2N_PCOPTIONS)\n"); return; }
 	for (unsigned i = 0; i < 0x80; i++)
+	{
 		if (!memcmp(g_settings_list_construct + i, pool_size, sizeof(pool_size))) { at = g_settings_list_construct + i + 3; break; }
+		if (!memcmp(g_settings_list_construct + i, pool_size_clang, sizeof(pool_size_clang))) { at = g_settings_list_construct + i + 1; break; }   /* (the count's low byte) */
+	}
 	if (!at || g_vt_settings[19] != (void *)g_settings_count || g_vt_settings[20] != (void *)g_settings_v20
 		|| g_vt_category[17] != (void *)g_category_v17 || g_vt_category[20] != (void *)g_category_v20
 		|| g_vt_values[17] != (void *)g_values_v17 || g_vt_values[20] != (void *)g_values_v20 || g_vt_values_screen[19] != (void *)g_values_screen_v19)
