@@ -168,6 +168,57 @@ struct decoder_face : XMediaObject
 	void port_slot3() { }
 	HRESULT Process(struct port_xmediapacket *input, struct port_xmediapacket *output) { return inner->Process((LPCXMEDIAPACKET)input, (LPCXMEDIAPACKET)output); }
 };
+/* Retail's own code calls these too, the XDK's way (this on the stack). Some game functions still run from the XBE
+   (the routes: sound_playbacks_assign_voices, 0x1282d0, reaches retail's sound_stream_flush, 0x2ae4b0, which asks a
+   stream for its status), and the XBE's code is built on the XDK. So each face's table is one of slots that look where
+   the call returns to:
+   - into retail's code (the range reserve.S keeps for it): the call goes on to the object behind the face, put in
+     place of this, at the XDK's slot, which takes off the stack what retail put there (as in the SDK build, where
+     retail is handed that object itself);
+   - from anywhere else it is the port's call: on to the face's own method.
+   (The port-built game files call these slots only with a call, never a tail jump, so the return address is the
+   caller's: checked 2026-12-31. The decoder's slots 5 and 6, which the port's table lacks, take retail's calls only.) */
+extern "C" {
+void *h2n_stream_face_methods, *h2n_decoder_face_methods;   /* the faces' own (C++) tables */
+extern void *h2n_stream_face_slots[7], *h2n_decoder_face_slots[7];
+}
+#define FACE_RETAIL(face, i, off) \
+	"	.p2align 4\n" \
+	"_h2n_" #face "_slot" #i ":\n" \
+	"	movl (%esp), %eax\n" \
+	"	cmpl $_h2n_retail_range, %eax\n" \
+	"	jb 1f\n" \
+	"	cmpl $_h2n_retail_range_end, %eax\n" \
+	"	jae 1f\n" \
+	"	movl 4(%esp), %eax\n"             /* the face retail passed */ \
+	"	movl 4(%eax), %eax\n"             /* its inner */ \
+	"	movl %eax, 4(%esp)\n" \
+	"	movl (%eax), %eax\n" \
+	"	jmpl *" #off "(%eax)\n"
+#define FACE_SLOT(face, i, off) FACE_RETAIL(face, i, off) \
+	"1:	movl _h2n_" #face "_face_methods, %eax\n" \
+	"	jmpl *" #off "(%eax)\n"
+#define FACE_RETAIL_ONLY(face, i, off) FACE_RETAIL(face, i, off) \
+	"1:	ud2\n"
+__asm__(
+	"	.text\n"
+	FACE_SLOT(stream, 0, 0) FACE_SLOT(stream, 1, 4) FACE_SLOT(stream, 2, 8) FACE_SLOT(stream, 3, 12)
+	FACE_SLOT(stream, 4, 16) FACE_SLOT(stream, 5, 20) FACE_SLOT(stream, 6, 24)
+	FACE_SLOT(decoder, 0, 0) FACE_SLOT(decoder, 1, 4) FACE_SLOT(decoder, 2, 8) FACE_SLOT(decoder, 3, 12)
+	FACE_SLOT(decoder, 4, 16) FACE_RETAIL_ONLY(decoder, 5, 20) FACE_RETAIL_ONLY(decoder, 6, 24)
+	"	.section .rdata,\"dr\"\n"
+	"	.p2align 2\n"
+	"	.globl _h2n_stream_face_slots\n"
+	"_h2n_stream_face_slots:\n"
+	"	.long _h2n_stream_slot0, _h2n_stream_slot1, _h2n_stream_slot2, _h2n_stream_slot3\n"
+	"	.long _h2n_stream_slot4, _h2n_stream_slot5, _h2n_stream_slot6\n"
+	"	.globl _h2n_decoder_face_slots\n"
+	"_h2n_decoder_face_slots:\n"
+	"	.long _h2n_decoder_slot0, _h2n_decoder_slot1, _h2n_decoder_slot2, _h2n_decoder_slot3\n"
+	"	.long _h2n_decoder_slot4, _h2n_decoder_slot5, _h2n_decoder_slot6\n"
+	"	.text\n");
+/* a face just made: keep its own table, then give it the slots above */
+static void face_slots(void *face, void **methods, void **slots) { *methods = *(void **)face; *(void **)face = slots; }
 #endif
 #ifndef H2C_PORT_HEADERS
 struct ds_stream : IDirectSoundStream
@@ -873,7 +924,7 @@ STDAPI IDirectSound_CreateSoundStream(LPDIRECTSOUND pDirectSound, LPCDSSTREAMDES
 #ifndef H2C_PORT_HEADERS
 	*ppStream = s;
 #else
-	s->face.inner = s; *ppStream = &s->face;
+	s->face.inner = s; face_slots(&s->face, &h2n_stream_face_methods, h2n_stream_face_slots); *ppStream = &s->face;
 #endif
 	return DS_OK;
 }
@@ -1144,6 +1195,7 @@ STDAPI WmaCreateInMemoryDecoder(LPFNWMAXMODATACALLBACK pfnCallback, LPVOID pvCon
 	{
 		decoder_face *f = new (h2n_calloc(sizeof(decoder_face))) decoder_face;
 		f->inner = *ppMediaObject;
+		face_slots(f, &h2n_decoder_face_methods, h2n_decoder_face_slots);
 		*(XMediaObject **)ppMediaObject = f;
 	}
 #endif

@@ -61,6 +61,31 @@ for l in open('/mnt/g/RecompProjects/Halo-2-Classic/tools/clang/port_aliases.txt
 open(R + '/objects.rsp', 'w').write('\n'.join(out) + '\n')
 print('swapped', n, 'of', len(want), '- donor objects', len(dn), '- helper objects', len(hs))
 PY
+# vc71's objects were built on the XDK's headers. Where they call an xd3d function whose record or numbers upstream's
+# port headers change (D3DLOCKED_RECT's field order, D3DLOCKED_BOX, the depth-clip flags, D3DRTYPE_SURFACE), aim them
+# at the port-built xd3d's XDK twin, NAME_xdk (layer3/xd3d.cpp). Every other xd3d function they call compiles the same
+# on both header sets (2026-12-31: 98 functions compared).
+python3 - $R <<'PY'
+import os, sys, subprocess
+R = sys.argv[1]
+XDK = ['_D3DSurface_LockRect@16', '_D3DTexture_LockRect@20', '_D3DCubeTexture_LockRect@24', '_D3DVolumeTexture_LockBox@20',
+       '_D3DDevice_SetDepthClipPlanes@12', '_D3DSurface_GetDesc@8']
+D = R + '/xdkref'; os.makedirs(D, exist_ok=True)
+for f in os.listdir(D): os.remove(os.path.join(D, f))
+lines = open(R + '/objects.rsp').read().split('\n'); n = 0
+for i, l in enumerate(lines):
+    if not l.startswith('/home/claude/native/') or not l.endswith('.obj'): continue
+    und = set(subprocess.run(['llvm-nm', '-u', l], capture_output=True, text=True).stdout.split())
+    hit = [s for s in XDK if s in und]
+    if not hit: continue
+    out = os.path.join(D, os.path.basename(l))
+    args = ['llvm-objcopy']
+    for s in hit: args += ['--redefine-sym', '%s=%s' % (s, s.replace('@', '_xdk@'))]
+    subprocess.run(args + [l, out], check=True); lines[i] = out; n += 1
+    print('  %s: %s' % (os.path.basename(l), ' '.join(s.split('@')[0][1:] for s in hit)))
+open(R + '/objects.rsp', 'w').write('\n'.join(lines))
+print('vc71 objects aimed at the XDK twins:', n)
+PY
 
 # the layer (build_clangmix4.sh's steps, with the C++ files and the stand-ins on the port headers)
 LY=$N/layer3

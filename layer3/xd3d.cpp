@@ -1133,6 +1133,64 @@ void WINAPI D3DSurface_GetDesc(D3DSurface *pThis, D3DSURFACE_DESC *pDesc)
 	pDesc->Width = l.width;
 	pDesc->Height = l.height;
 }
+#ifdef H2C_PORT_HEADERS
+/* The XDK's records and numbers, for the game files still built by vc71 on the XDK's headers in a build with no SDK
+ * (tools/clang/build_port.sh renames their references to these). Upstream's port headers differ from the XDK here:
+ *  - D3DLOCKED_RECT is {pBits, Pitch} (the XDK: {Pitch, pBits});
+ *  - D3DLOCKED_BOX keeps only pBits (the XDK: {RowPitch, SlicePitch, pBits});
+ *  - D3DSDCP_SET_VERTEXPROGRAM_PLANES is 2 (the XDK: 1, its 2 being SET_FIXEDFUNCTION_PLANES);
+ *  - D3DRTYPE_SURFACE is 11 (the XDK: 1).
+ * Every other xd3d function those files call compiles the same on both header sets. */
+struct xdk_locked_rect { INT Pitch; void *pBits; };
+struct xdk_locked_box { INT RowPitch; INT SlicePitch; void *pBits; };
+extern "C" {
+void WINAPI D3DSurface_LockRect_xdk(D3DSurface *pThis, xdk_locked_rect *pLockedRect, CONST RECT *pRect, DWORD Flags)
+{
+	D3DLOCKED_RECT r;
+	lock_level(pThis, 0, 0, &r, pRect, Flags);
+	pLockedRect->Pitch = r.Pitch; pLockedRect->pBits = r.pBits;
+}
+void WINAPI D3DTexture_LockRect_xdk(D3DTexture *pThis, UINT Level, xdk_locked_rect *pLockedRect, CONST RECT *pRect, DWORD Flags)
+{
+	D3DLOCKED_RECT r;
+	lock_level(pThis, 0, Level, &r, pRect, Flags);
+	pLockedRect->Pitch = r.Pitch; pLockedRect->pBits = r.pBits;
+}
+void WINAPI D3DCubeTexture_LockRect_xdk(D3DCubeTexture *pThis, DWORD FaceType, UINT Level, xdk_locked_rect *pLockedRect, CONST RECT *pRect, DWORD Flags)
+{
+	D3DLOCKED_RECT r;
+	lock_level(pThis, FaceType, Level, &r, pRect, Flags);
+	pLockedRect->Pitch = r.Pitch; pLockedRect->pBits = r.pBits;
+}
+void WINAPI D3DVolumeTexture_LockBox_xdk(D3DVolumeTexture *pThis, UINT Level, xdk_locked_box *pLockedVolume, CONST D3DBOX *pBox, DWORD Flags)
+{
+	layout l;
+	DWORD pitch, height;
+	BYTE *memory;
+	if (!(Flags & D3DLOCK_NOOVERWRITE)) gx_rt_wait(stamp_of(pThis));
+	container_layout(pThis, &l);
+	level_bytes(&l, Level, NULL, &height, NULL, &pitch);
+	memory = level_memory(pThis, &l, 0, Level);
+	if (pBox) memory += pBox->Front * pitch * height + pBox->Top * pitch + pBox->Left * (format_bits(l.format) / 8);
+	pLockedVolume->RowPitch = (INT)pitch;
+	pLockedVolume->SlicePitch = (INT)(pitch * height);
+	pLockedVolume->pBits = memory;
+	gx_memory_changed(resource_memory(pThis));
+	g_counters[C_LOCK]++;
+}
+void WINAPI D3DDevice_SetDepthClipPlanes_xdk(float Near, float Far, DWORD Flags)
+{
+	/* the XDK's 1 and 3 are the two this layer acts on; its 2 and 4 (the fixed-function planes) it ignores */
+	D3DDevice_SetDepthClipPlanes(Near, Far, Flags == 1 ? (DWORD)D3DSDCP_SET_VERTEXPROGRAM_PLANES
+		: Flags == 3 ? (DWORD)D3DSDCP_USE_DEFAULT_VERTEXPROGRAM_PLANES : 0);
+}
+void WINAPI D3DSurface_GetDesc_xdk(D3DSurface *pThis, D3DSURFACE_DESC *pDesc)
+{
+	D3DSurface_GetDesc(pThis, pDesc);
+	pDesc->Type = (D3DRESOURCETYPE)1;   /* the XDK's D3DRTYPE_SURFACE */
+}
+}
+#endif
 D3DSurface *WINAPI D3DTexture_GetSurfaceLevel2(D3DTexture *pThis, UINT Level)
 {
 	layout l;
