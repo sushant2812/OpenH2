@@ -1012,8 +1012,12 @@ static void trace_pools(FILE *out, int tick)
 				if (actor && (o == 0x144 || o == 0x474 || o == 0x49c || o == 0x4c4 || o == 0x4f8 || o == 0x51c || o == 0x534 ||
 				              o == 0x554 || o == 0x570 || o == 0x58c || o == 0x5a8 || o == 0x644 ||
 				              o == 0x5b8 || o == 0x5c0 || o == 0x5c8 ||
-				              /* the path points' +0x18 short and its padding (seen: 433a04a6 against 000004a6) */
-				              o == 0x560 || o == 0x57c || o == 0x598 || o == 0x5b4)) w &= 0xffffu;
+				              /* the path points' +0x18 short and its padding (seen: 433a04a6 against 000004a6) - the
+				                 points are records of 0x1c from +0x53c (actor_path_maneuvers.cpp: entry = actor + 0x53c +
+				                 path_index * 0x1c, its short at +8 the surface index, its node at +0xc = +0x548), so this is
+				                 each point's surface index and +0x544 is point 0's (seen: 02bf0379 against 00000379, 04b
+				                 tick 4589, with the state and every other word the same) */
+				              o == 0x544 || o == 0x560 || o == 0x57c || o == 0x598 || o == 0x5b4)) w &= 0xffffu;
 				/* (more such shorts than the views name - the path points' +0x18 too: in the actor a word whose low short is
 				   NONE counts without its high short, the padding or short beside it; the check only loses ffffffff against
 				   0000ffff there) */
