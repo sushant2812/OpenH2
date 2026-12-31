@@ -24,8 +24,9 @@ PY
 FILES="actor_behavior_combat actor_behavior_cover_triggers actor_behavior_evasion actor_behavior_group_assault actor_behavior_postcombat actor_behavior_rally actor_behavior_retreat_group actor_behavior_target_search actor_behavior_x87 ai_joint_behaviors aim_assist_and_behavior_choice swarm_behaviors"
 GB="actor_behavior"
 cd $T
-CL_OUT=$OUT CL_FU=$FU CL_PRE_INCLUDE=$H/slot_handler.h python3 clangcl_test4.py 4 $(for f in $FILES; do echo $f.cpp; done) | tail -2
-GB_OUT=$OUT CL_FU=$FU CL_PRE_INCLUDE=$H/slot_handler.h python3 gb_compile.py $(for f in $GB; do echo $f.cpp; done)
+D=${CHOICE_DRIVER:-clangcl_test4.py}   # (CHOICE_DRIVER=clangcl_port2.py: on upstream's port headers, no SDK)
+CL_OUT=$OUT CL_FU=$FU CL_PRE_INCLUDE=$H/slot_handler.h python3 $D 4 $(for f in $FILES; do echo $f.cpp; done) | tail -2
+GB_DRIVER=$D GB_OUT=$OUT CL_FU=$FU CL_PRE_INCLUDE=$H/slot_handler.h python3 gb_compile.py $(for f in $GB; do echo $f.cpp; done)
 NAMES="actor_behavior_choose_prioritized actor_behavior_combat_choose actor_behavior_cover_group_choose actor_behavior_group_assault_choose actor_behavior_postcombat_choose actor_behavior_postcombat_choose_initial actor_behavior_rally_choose actor_behavior_retreat_group_choose actor_behavior_retreat_wait_choose actor_behavior_search_choose actor_behavior_swarm_choose actor_behavior_wait_choose joint_choose_behavior"
 R=""; for n in $NAMES; do R="$R --redefine-sym ?$n@@YGFJFJ@Z=?$n@@YGFJF_N@Z"; done
 for f in $FILES $GB; do llvm-objcopy $R $OUT/obj/$f.obj; done

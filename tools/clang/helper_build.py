@@ -4,15 +4,15 @@ inlining off, and keep from that object only the needed functions (and what they
 Every other code symbol of the helper object becomes file-private (dead weight, never called from outside); every
 other data symbol becomes a reference to the main object's. Writes /home/claude/clanghelp/obj/<file>.obj and
 /home/claude/clanghelp/helpers.json {file: {provides: [...], missing: [...], rejected: [...]}}.
-Usage: helper_build.py [jobs]"""
+Usage: helper_build.py [jobs]   (env HELP_DRIVER: the compile driver, default clangcl_test4.py; HELP_OUT: the output folder)"""
 import os, sys, json, struct, subprocess, collections
 from concurrent.futures import ThreadPoolExecutor
 S = '/mnt/g/RecompProjects/Halo-2-Classic/tools/clang'
 src = open(S + '/mix_pick12.py').read()
 exec(src.split("_cc = {}")[0])            # V, syms, lit, ok_compile, refs, ci_names, fix_names, A, B, Coff
 root = '/mnt/g/RecompProjects/h2c-build/halo2-decompiled-latest'
-OUT = '/home/claude/clanghelp'; os.makedirs(OUT + '/obj', exist_ok=True); os.makedirs(OUT + '/raw', exist_ok=True)
-t4 = open(S + '/clangcl_test4.py').read()
+OUT = os.environ.get('HELP_OUT', '/home/claude/clanghelp'); os.makedirs(OUT + '/obj', exist_ok=True); os.makedirs(OUT + '/raw', exist_ok=True)
+t4 = open(S + '/' + os.environ.get('HELP_DRIVER', 'clangcl_test4.py')).read()   # (HELP_DRIVER=clangcl_port2.py, HELP_OUT: the same helpers on upstream's port headers, no SDK)
 ns = {}; exec(t4.split("work = []")[0].replace("os.makedirs(out + '/obj', exist_ok=True)", ''), ns)
 base, level, cfg, build = ns['base'], ns['level'], ns['cfg'], ns['build']
 FU = ns['FU']

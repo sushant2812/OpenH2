@@ -2,7 +2,8 @@
 import json,os,sys,struct
 sys.path.insert(0,'/mnt/g/RecompProjects/Halo-2-Classic/scripts'); from coff import Coff
 plan=json.load(open('/home/claude/native/plan.json'))['plan']
-H='/home/claude/clanghelp/obj'; O='/home/claude/clanghelp/obj_r'; os.makedirs(O,exist_ok=True); tot=0
+D=sys.argv[1] if len(sys.argv)>1 else '/home/claude/clanghelp'   # (help_fix.py [DIR]: DIR/obj -> DIR/obj_r)
+H=D+'/obj'; O=D+'/obj_r'; os.makedirs(O,exist_ok=True); tot=0
 for n in sorted(os.listdir(H)):
     c=Coff(os.path.join(H,n)); d=bytearray(c.d)
     machine,nsec,ts,symptr,nsym,optsz,chars=struct.unpack_from('<HHIIIHH',d,0)

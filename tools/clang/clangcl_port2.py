@@ -19,7 +19,7 @@ base = ['clang++', '--target=i686-pc-windows-msvc', '-fms-compatibility-version=
         '-fmax-type-align=4', '-fno-builtin-exp2', '-fno-builtin-wcslen', '-ffp-contract=fast',
         '-mllvm', '-enable-load-in-loop-pre=false',
         '-Wno-error=address-of-temporary', '-Wno-c++11-narrowing', '-w', '-ferror-limit=30',
-        '-Xclang', '-fdefault-calling-conv=fastcall', '-include', os.path.join(root, 'port/compat/msvc.h'), '-include', S + '/port_overrides.h',
+        '-Xclang', '-fdefault-calling-conv=fastcall', '-include', os.path.join(root, 'port/compat/msvc.h'), '-include', S + '/port_overrides.h'] + (['-include', os.environ['CL_PRE_INCLUDE']] if os.environ.get('CL_PRE_INCLUDE') else []) + [   # (CL_PRE_INCLUDE: as clangcl_test4.py, see choice_compile.sh)
         '-I' + S + '/portinc', '-I' + S + '/clangcompat', '-I' + os.path.join(root, 'port/compat'), '-I' + os.path.join(root, 'port/platform'), '-I' + os.path.join(root, 'include'), '-I' + os.path.join(root, 'src')]
 
 def level(fl):

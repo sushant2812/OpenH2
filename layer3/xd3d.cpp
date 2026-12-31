@@ -1607,6 +1607,16 @@ namespace D3D
 		{
 			FindSurfaceWithinTexture(container, (D3DCUBEMAP_FACES)face, level, bits, pitch, width, height, slice);
 		}
+#else
+		/* the same under the XDK's name (the face an enum there), which objects built with the SDK call */
+		void __stdcall FindSurfaceWithinTexture_xdk(D3DPixelContainer *container, DWORD face, unsigned int level,
+			BYTE **bits, DWORD *pitch, DWORD *width, DWORD *height, DWORD *slice)
+			__asm__("?FindSurfaceWithinTexture@PixelJar@D3D@@YGXPAUD3DPixelContainer@@W4_D3DCUBEMAP_FACES@@IPAPAEPAK333@Z");
+		void __stdcall FindSurfaceWithinTexture_xdk(D3DPixelContainer *container, DWORD face, unsigned int level,
+			BYTE **bits, DWORD *pitch, DWORD *width, DWORD *height, DWORD *slice)
+		{
+			FindSurfaceWithinTexture(container, face, level, bits, pitch, width, height, slice);
+		}
 #endif
 	}
 }
