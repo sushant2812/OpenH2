@@ -6,7 +6,7 @@ likely of those (breadth first: the next test, then both of its outcomes' next t
 (clangbsA, clangbsB, ...) and played side by side, one run each, every run's trace compared with the reference. The
 reference is the base set's own run (two runs of one build, which must agree), as in bisect17.
 Env as bisect17: B17_REC, B17_BASE (a list in lists/ always linked, or none), B17_LIST, B17_LINK, BS_STOP, BS_SKIP;
-BS_PAR = K (default 4). Log bisect18.log and stdout; results (resumable) bisect18_<tag>_<base>_<stop>_<list>.json,
+BS_PAR = K (default 4); BS_IGNORE = pool name prefixes left out of the compare (a recording whose runs part there). Log bisect18.log and stdout; results (resumable) bisect18_<tag>_<base>_<stop>_<list>.json,
 reference bisect18_<tag>_<base>_<stop>_reference_trace.txt. Exit 3: bisect17.stop found (between tests); 2: a game
 is running; 4: a group's accepted set parts (the halving missed a pair); 1: a link or a run failed."""
 import json, os, re, subprocess, sys, time, shutil
@@ -19,6 +19,8 @@ BASEL = os.environ.get('B17_BASE', 'none')
 LISTN = os.environ.get('B17_LIST', 'list30')
 LINK = os.environ.get('B17_LINK', SW + '/mix17_link.sh')
 K = max(1, int(os.environ.get('BS_PAR', '4')))
+IGNORE = tuple(x for x in os.environ.get('BS_IGNORE', '').split(',') if x)   # (pools whose names start so are left out of the
+# compare: those that part two runs of one build on this recording - 04b's particles, effects, decals and lights from ~6065)
 NAMES = ['clangbs' + chr(ord('A') + i) for i in range(K)]
 sys.path.insert(0, H + r'\scripts'); import determinism as d
 TAG = REC.split('_')[0]
@@ -48,7 +50,7 @@ def compare(path):
     if max(a) < min(STOP, max(ref)) - 5: return 'stopped at tick %d (crash or hang)' % max(a)
     for t in sorted(set(a) & set(ref)):
         x, y = a[t], ref[t]
-        what = ['pool ' + k for k in sorted(set(x['pools']) | set(y['pools'])) if x['pools'].get(k) != y['pools'].get(k)]
+        what = ['pool ' + k for k in sorted(set(x['pools']) | set(y['pools'])) if x['pools'].get(k) != y['pools'].get(k) and not k.startswith(IGNORE)]
         if x['state'] != y['state']: what.insert(0, 'state')
         if what: return 'tick %d: %s' % (t, ', '.join(what[:6]))
     return None
@@ -157,22 +159,40 @@ def search(known, say=None):
         if bad and not t(list(acc), name + ' accepted'): raise Missed(name)
     return culprits, acc, t(acc, 'all accepted')
 
+Q = float(os.environ.get('BS_Q', '0.003'))    # (the guess at a file's chance of parting on its own, for a set with no parting set around it)
+SPEC = os.environ.get('BS_SPEC', 'bfs')        # (bfs: breadth first, each outcome even - the better one in BS_SIM checks with 1-6 culprits:
+#  14/15/18/27 rounds against 14/20/21/32; likely: the tests most likely needed, better only when nothing parts)
+def p_parts(objs, kn):
+    """a guess at the chance that OBJS parts, from the results KN: its files not yet in a clean set, against those of the
+    smallest parting set holding it (one culprit among them), or Q a file when no parting set holds it"""
+    sets = [(set(k.split(',')) if k else set(), v) for k, v in kn.items()]
+    clean = set().union(*[x for x, v in sets if v]) if sets else set()
+    o = set(objs); u = len(o - clean)
+    if not u: return 0.0
+    if any(not v and x <= o for x, v in sets): return 1.0
+    holders = [len(x - clean) for x, v in sets if not v and o <= x]
+    return min(1.0, u / min(holders)) if holders else 1 - (1 - Q) ** u
 def next_tests(known):
-    """the K tests most likely needed next: the search's next test, then breadth first the next test after each outcome
-    assumed (parts, clean) of the tests already picked"""
-    picked, seen, frontier = [], set(), [dict(known)]
+    """the K tests most likely needed next: the search's next test, then the next test after each outcome assumed
+    (parts, clean) of those picked, the likeliest first (BS_SPEC=bfs: breadth first)"""
+    import heapq
+    picked, seen, frontier, n = [], set(), [(-1.0, 0, dict(known))], 0
     while frontier and len(picked) < K:
-        kn = frontier.pop(0)
+        p, _, kn = heapq.heappop(frontier) if SPEC != 'bfs' else frontier.pop(0)
         try: search(kn); continue
         except Missed: continue
         except Need as e: objs, label = e.objs, e.label
         k = key(objs)
         if k not in seen: seen.add(k); picked.append((objs, label))
-        for outcome in (False, True):
-            n = dict(kn); n[k] = outcome; frontier.append(n)
+        q = p_parts(objs, kn) if SPEC != 'bfs' else 0.5
+        for outcome, w in ((False, q), (True, 1 - q)):
+            m = dict(kn); m[k] = outcome; n += 1
+            if SPEC != 'bfs': heapq.heappush(frontier, (p * w, n, m))
+            else: frontier.append((p, n, m))
     return picked
 
-log('start %s to %d, %s (base %s, %d at once): %d objects; groups %s' % (REC, STOP, LISTN, BASEL, K, len(all_objs), [(n, len(g)) for n, g in live]))
+log('start %s to %d, %s (base %s, %d at once%s): %d objects; groups %s' % (REC, STOP, LISTN, BASEL, K,
+    ', pools left out: ' + ','.join(IGNORE) if IGNORE else '', len(all_objs), [(n, len(g)) for n, g in live]))
 base_test([], 'none (base %s only)' % BASEL)
 told = {}
 def tell(obj, diff, objs):
