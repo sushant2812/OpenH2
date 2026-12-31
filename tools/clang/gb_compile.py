@@ -12,7 +12,7 @@ _argv = sys.argv; sys.argv = ['clangcl_test4.py']
 ns = {}; exec(open(S + '/clangcl_test4.py').read().split("work = []")[0].replace("os.makedirs(out + '/obj', exist_ok=True)", ''), ns)
 sys.argv = _argv
 root, base, level, cfg, build, FU = ns['root'], ns['base'], ns['level'], ns['cfg'], ns['build'], ns['FU']
-G = '/home/claude/gbsrc'; O = '/home/claude/clangtest_gb/obj'
+G = '/home/claude/gbsrc'; O = os.environ.get('GB_OUT', '/home/claude/clangtest_gb') + '/obj'   # (GB_OUT: another output folder)
 for d in (G + '/src', G + '/build/gen', O): os.makedirs(d, exist_ok=True)
 
 def names(p, undef):
