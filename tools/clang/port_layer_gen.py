@@ -106,11 +106,25 @@ fam = lambda n: n.split('_')[0] + '_'
 fams = {fam(n) for n in vals if '_' in n}
 toks = set()
 for f in LAYER_FILES: toks |= set(re.findall(r'\b[A-Z][A-Z0-9_]+\b', open(f, errors='replace').read()))
-members = sorted({n for n in set(member_of) | macro if '_' in n and (fam(n) in fams or n in toks)})
+fams |= {fam(t) for t in toks if '_' in t and (t in member_of or t in macro)}   # (and every family the layer's files touch)
+members = sorted({n for n in set(member_of) | macro if '_' in n and fam(n) in fams})
 xv = probe(members, xflags, 'X'); pv = probe([n for n in members if n in xv], pflags, 'Y')
 renum = sorted(n for n in pv if (pv[n] - xv[n]) & 0xffffffff)   # (the same 32 bits, signed or not, is the same)
-print('the port numbers %d of %d family constants its own way; the layer uses: %s' % (len(renum), len(pv),
-      ', '.join('%s %d/%d' % (n, pv[n], xv[n]) for n in renum if n in toks) or 'none'))
+print('the port numbers %d of %d constants of the layer\'s families its own way (port/XDK; * = named in the layer): %s' % (len(renum), len(pv),
+      ', '.join('%s%s %d/%d' % ('*' if n in toks else '', n, pv[n], xv[n]) for n in renum) or 'none'))
+# and every constant the port headers declare that the XDK also has, whatever its family: what the port-built game
+# passes to the layer (or to the XBE's own code) is in the port's numbers
+pnames = set()
+for p in glob.glob(root + '/port/platform/*.h'):
+    t = open(p, errors='replace').read()
+    t = re.sub(r'/\*.*?\*/', ' ', t, flags=re.S); t = re.sub(r'//[^\n]*', ' ', t)
+    pnames.update(re.findall(r'^\s*#\s*define\s+([A-Z][A-Z0-9_]+)\s+\S', t, flags=re.M))
+    for m in re.finditer(r'\benum\s*\w*\s*\{([^}]*)\}', t): pnames.update(re.findall(r'([A-Z][A-Z0-9_]+)\s*(?:=[^,]*)?,?', m.group(1)))
+rest = sorted(n for n in pnames if (n in member_of or n in macro) and n not in pv)
+xv2 = probe(rest, xflags, 'X2'); pv2 = probe([n for n in rest if n in xv2], pflags, 'Y2')
+renum2 = sorted(n for n in pv2 if (pv2[n] - xv2[n]) & 0xffffffff)
+print('of the port headers\' other %d constants the XDK has, %d have other values: %s' % (len(pv2), len(renum2),
+      ', '.join('%s%s %d/%d' % ('*' if n in toks else '', n, pv2[n], xv2[n]) for n in renum2) or 'none'))
 moved = {}
 for n in sorted(vals):
     hit = [m for m in renum if fam(m) == fam(n) and pv[m] == vals[n]]

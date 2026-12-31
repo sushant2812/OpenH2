@@ -143,7 +143,37 @@ struct ds_buffer
 };
 
 struct ds_packet { XMEDIAPACKET p; bool used; };
+#ifdef H2C_PORT_HEADERS
+/* Upstream's port headers have the game call a stream's and a WMA decoder's methods as plain C++ virtual methods (this
+   in ecx), at the XDK's slots; the XDK's (dsound.lib's objects, the XBE's own decoder) are COM methods (this on the
+   stack). So the game is given a face with the port's table in front of each such object, each slot passing the call
+   on to the object behind it. */
+struct stream_face : IDirectSoundStream
+{
+	port_layer_xmo *inner;
+	void port_slot0() { inner->AddRef(); }
+	void Release() { inner->Release(); }                  /* (a stream's face is part of the stream: it goes with it) */
+	void port_slot2() { }                                 /* (GetInfo: the game makes no such call) */
+	HRESULT GetStatus(DWORD *status) { return inner->GetStatus(status); }
+	HRESULT Process(struct port_xmediapacket *input, struct port_xmediapacket *output) { return inner->Process((LPCXMEDIAPACKET)input, (LPCXMEDIAPACKET)output); }
+	void Discontinuity() { inner->Discontinuity(); }
+	void Flush() { inner->Flush(); }
+};
+struct decoder_face : XMediaObject
+{
+	port_layer_xmo *inner;
+	void port_slot0() { inner->AddRef(); }
+	void Release() { if (!inner->Release()) h2n_free(this); }
+	void port_slot2() { }
+	void port_slot3() { }
+	HRESULT Process(struct port_xmediapacket *input, struct port_xmediapacket *output) { return inner->Process((LPCXMEDIAPACKET)input, (LPCXMEDIAPACKET)output); }
+};
+#endif
+#ifndef H2C_PORT_HEADERS
 struct ds_stream : IDirectSoundStream
+#else
+struct ds_stream : port_layer_xmo                     /* (the XDK's methods: the game holds the face, at the end) */
+#endif
 {
 	ds_voice v;
 	DWORD most;
@@ -157,10 +187,17 @@ struct ds_stream : IDirectSoundStream
 	STDMETHOD(Process)(LPCXMEDIAPACKET pInputPacket, LPCXMEDIAPACKET pOutputPacket);
 	STDMETHOD(Discontinuity)();
 	STDMETHOD(Flush)();
+#ifdef H2C_PORT_HEADERS
+	stream_face face;
+#endif
 };
 
 static ds_voice *voice_of_buffer(LPDIRECTSOUNDBUFFER b) { ds_voice *v = (ds_voice *)b; return v && v->magic == VOICE_MAGIC ? v : NULL; }
+#ifndef H2C_PORT_HEADERS
 static ds_stream *stream_of(LPDIRECTSOUNDSTREAM s) { ds_stream *p = static_cast<ds_stream *>(s); return p && p->v.magic == VOICE_MAGIC ? p : NULL; }
+#else
+static ds_stream *stream_of(LPDIRECTSOUNDSTREAM s) { ds_stream *p = s ? static_cast<ds_stream *>(((stream_face *)s)->inner) : NULL; return p && p->v.magic == VOICE_MAGIC ? p : NULL; }
+#endif
 
 /* ------------------------------------------------------------------ settings pushed to the processor */
 static void push_mixbins(ds_voice *v)
@@ -178,7 +215,11 @@ static void push_filter(ds_voice *v)
 	DWORD mode = v->filter.dwMode & 3, c2 = v->filter.adwCoefficients[2], c3 = v->filter.adwCoefficients[3];
 	if (v->is3d && g_retail3d)
 	{
+#ifndef H2C_PORT_HEADERS
 		if (!mode) mode = DSFILTER_MODE_MULTI;
+#else
+		if (!mode) mode = 3;                       /* (the console's multifunction mode: see voice_set_filter) */
+#endif
 		c2 = (DWORD)v->direct_hf & 0xffff; c3 = (DWORD)v->room_hf & 0xffff;
 	}
 	apu_voice_set_filter(v->apu, (int)mode, (int)(v->filter.dwQCoefficient & 7), v->filter.adwCoefficients[0], v->filter.adwCoefficients[1], c2, c3);
@@ -763,6 +804,13 @@ static HRESULT voice_set_mixbin_volumes(ds_voice *v, LPCDSMIXBINS mixbins)
 static HRESULT voice_set_filter(ds_voice *v, LPCDSFILTERDESC filter)
 {
 	if (filter) v->filter = *filter;
+#ifdef H2C_PORT_HEADERS
+	/* upstream's headers give the multifunction and parametric modes each other's numbers (2 and 3); the console's -
+	   what the game's own build passes and the processor takes - are 3 and 2 */
+	static_assert(DSFILTER_MODE_MULTI == 2 && DSFILTER_MODE_PARAMEQ == 3, "upstream's filter mode numbers changed: see here");
+	if (filter && (filter->dwMode == DSFILTER_MODE_MULTI || filter->dwMode == DSFILTER_MODE_PARAMEQ))
+		v->filter.dwMode = filter->dwMode == DSFILTER_MODE_MULTI ? 3 : 2;
+#endif
 	push_filter(v);
 	return DS_OK;
 }
@@ -822,7 +870,11 @@ STDAPI IDirectSound_CreateSoundStream(LPDIRECTSOUND pDirectSound, LPCDSSTREAMDES
 	if (s->most > 64) s->most = 64;
 	s->callback = pdssd ? pdssd->lpfnCallback : NULL; s->context = pdssd ? pdssd->lpvContext : NULL;
 	g_stream_count++;
+#ifndef H2C_PORT_HEADERS
 	*ppStream = s;
+#else
+	s->face.inner = s; *ppStream = &s->face;
+#endif
 	return DS_OK;
 }
 ULONG STDMETHODCALLTYPE ds_stream::Release()
@@ -1023,7 +1075,11 @@ STDAPI XAudioSetEffectData(DWORD dwEffectIndex, LPCDSFX_HIGH_LEVEL_EFFECT_DESCRI
 typedef HRESULT (__stdcall *fn_wma_create)(LPFNWMAXMODATACALLBACK, LPVOID, DWORD, LPWAVEFORMATEX, LPXMEDIAOBJECT *);
 static unsigned g_wma_decoders;
 /* the silent stand-in: reads its input through the game's callback, at the rate the sound would have taken it */
+#ifndef H2C_PORT_HEADERS
 struct null_wma : XMediaObject
+#else
+struct null_wma : port_layer_xmo
+#endif
 {
 	LONG references;
 	LPFNWMAXMODATACALLBACK callback; LPVOID context;
@@ -1083,6 +1139,14 @@ STDAPI WmaCreateInMemoryDecoder(LPFNWMAXMODATACALLBACK pfnCallback, LPVOID pvCon
 	bool retail = h2n_retail_code_loaded() && !(mode && !strcmp(mode, "off"));
 	if (retail) hr = ((fn_wma_create)RETAIL_WMA_CREATE)(pfnCallback, pvContext, dwYieldRate, pwfxCompressed, ppMediaObject);
 	else hr = silent_wma_decoder(pfnCallback, pvContext, dwYieldRate, pwfxCompressed, ppMediaObject);
+#ifdef H2C_PORT_HEADERS
+	if (SUCCEEDED(hr) && ppMediaObject && *ppMediaObject)     /* (the game is given a face: see stream_face) */
+	{
+		decoder_face *f = new (h2n_calloc(sizeof(decoder_face))) decoder_face;
+		f->inner = *ppMediaObject;
+		*(XMediaObject **)ppMediaObject = f;
+	}
+#endif
 	if (g_wma_decoders++ < 4)
 		h2n_log("[%4u] WmaCreateInMemoryDecoder: %s decoder, %08lx%s; format %04x, %u channels, %lu Hz, %lu bytes/s\n", h2n_next_sequence(),
 			retail ? "the XBE's own" : "a silent", (unsigned long)hr, g_wma_decoders == 4 ? " (no more of these are logged)" : "",
