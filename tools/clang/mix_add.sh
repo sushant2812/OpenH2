@@ -13,7 +13,7 @@ printf '%s\n' "$@" > $W/in.rsp
 cd /home/claude/native
 python3 $T/mix_rewrite.py $W/in.rsp $W/obj_r > $W/rw_clang.txt; grep -v "  field:" $W/rw_clang.txt | tail -2
 python3 $T/trap_dtors.py $W/obj_r | tail -1
-MAP=$(ls -t $T/clang3*.map | head -1)
+MAP=$T/align_ref.map   # global addresses for align_fix (a copy of clang36.map; retail addresses do not move)
 python3 $T/align_fix.py $MAP $W/obj_r/*.obj | tail -2
 for o in $W/obj_r/*.obj; do mv -f $o $R/obj_r/; done
 python3 - $R $W/in.rsp <<'PY'

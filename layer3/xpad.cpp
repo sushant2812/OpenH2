@@ -53,10 +53,12 @@ DWORD WINAPI XInputGetCapabilities(HANDLE hDevice, PXINPUT_CAPABILITIES pCapabil
 	memset(pCapabilities, 0, sizeof(*pCapabilities));
 	if (handle_port(hDevice) < 0) return ERROR_DEVICE_NOT_CONNECTED;
 	pCapabilities->SubType = XINPUT_DEVSUBTYPE_GC_GAMEPAD;
+#ifndef H2C_PORT_HEADERS   /* (upstream's port headers keep only SubType, all the game reads: the rest would land past its local) */
 	pCapabilities->In.Gamepad.wButtons = 0xff;
 	memset(pCapabilities->In.Gamepad.bAnalogButtons, 0xff, 8);
 	pCapabilities->In.Gamepad.sThumbLX = pCapabilities->In.Gamepad.sThumbLY = pCapabilities->In.Gamepad.sThumbRX = pCapabilities->In.Gamepad.sThumbRY = (SHORT)0xffff;
 	pCapabilities->Out.Rumble.wLeftMotorSpeed = pCapabilities->Out.Rumble.wRightMotorSpeed = 0xffff;
+#endif
 	return ERROR_SUCCESS;
 }
 
@@ -82,7 +84,11 @@ DWORD WINAPI XInputGetState(HANDLE hDevice, PXINPUT_STATE pState)
 			h2n_log("       controller %d: buttons %#x, A %u B %u X %u Y %u\n", port + 1, now.wButtons, now.bAnalogButtons[0], now.bAnalogButtons[1], now.bAnalogButtons[2], now.bAnalogButtons[3]);
 		}
 	}
+#ifdef H2C_PORT_HEADERS
+	pState->port_unknown00 = g_packet[port];   /* (the port headers' name for the packet number) */
+#else
 	pState->dwPacketNumber = g_packet[port];
+#endif
 	pState->Gamepad = now;
 	return ERROR_SUCCESS;
 }
@@ -93,6 +99,10 @@ DWORD WINAPI XInputGetState(HANDLE hDevice, PXINPUT_STATE pState)
  * what the header holds. Here the speeds are with the PC's controller (input.c) before the call returns, so the header
  * holds ERROR_SUCCESS at once. The game sends again only once its header reads ERROR_SUCCESS (function_124ee0) and gives
  * no event to set. */
+#ifdef H2C_PORT_HEADERS   /* (the port headers declare it void - the game ignores the result: this body under another name) */
+#define XInputSetState xpad_set_state
+static DWORD WINAPI xpad_set_state(HANDLE hDevice, PXINPUT_FEEDBACK pFeedback);
+#endif
 DWORD WINAPI XInputSetState(HANDLE hDevice, PXINPUT_FEEDBACK pFeedback)
 {
 	int port = handle_port(hDevice);
@@ -105,5 +115,9 @@ DWORD WINAPI XInputSetState(HANDLE hDevice, PXINPUT_FEEDBACK pFeedback)
 	pFeedback->Header.dwStatus = ERROR_SUCCESS;
 	return pFeedback->Header.dwStatus;
 }
+#ifdef H2C_PORT_HEADERS
+#undef XInputSetState
+void WINAPI XInputSetState(HANDLE hDevice, PXINPUT_FEEDBACK pFeedback) { xpad_set_state(hDevice, pFeedback); }
+#endif
 
 }

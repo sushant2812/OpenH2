@@ -19,3 +19,10 @@
 #undef c_simulation_event_dispatcher
 #undef c_entry_table
 #endif
+
+/* string.h makes every memcpy of a constant size a forward copy of its own (as vc71's rep movsd copies, which an
+   overlapping copy upward relies on: upstream names visible_geometry_reset in render_visibility_lists, a file still
+   vc71 here). The XDK-header clang build has clang's own copy; read first and undone, so the two builds are the same
+   objects. (A clang render_visibility_lists would want it back.) */
+#include <string.h>
+#undef memcpy

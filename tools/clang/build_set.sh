@@ -10,7 +10,7 @@ cd /home/claude/native
 python3 $T/mix_rewrite.py $R/in.rsp $R/obj_r > $R/rw_clang.txt; grep -v "  field:" $R/rw_clang.txt | tail -2
 python3 $T/trap_dtors.py $R/obj_r /home/claude/clanghelp/obj_r | tail -1
 python3 $T/donor_dtors.py /home/claude/clangmix9/donor $(cat $T/lists/donor_names.txt) | grep -v '^donor ' || true
-MAP=$(ls -t $T/clang3*.map | head -1)
+MAP=$T/align_ref.map   # global addresses for align_fix (a copy of clang36.map; retail addresses do not move)
 python3 $T/align_fix.py $MAP $R/obj_r/*.obj | tail -2
 cd /home/claude
 python3 $T/mk_alias.py $L /home/claude/clangmix6/aliases.txt

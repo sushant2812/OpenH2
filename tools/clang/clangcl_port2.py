@@ -20,7 +20,7 @@ base = ['clang++', '--target=i686-pc-windows-msvc', '-fms-compatibility-version=
         '-mllvm', '-enable-load-in-loop-pre=false',
         '-Wno-error=address-of-temporary', '-Wno-c++11-narrowing', '-w', '-ferror-limit=30',
         '-Xclang', '-fdefault-calling-conv=fastcall', '-include', os.path.join(root, 'port/compat/msvc.h'), '-include', S + '/port_overrides.h',
-        '-I' + S + '/clangcompat', '-I' + os.path.join(root, 'port/compat'), '-I' + os.path.join(root, 'port/platform'), '-I' + os.path.join(root, 'include'), '-I' + os.path.join(root, 'src')]
+        '-I' + S + '/portinc', '-I' + S + '/clangcompat', '-I' + os.path.join(root, 'port/compat'), '-I' + os.path.join(root, 'port/platform'), '-I' + os.path.join(root, 'include'), '-I' + os.path.join(root, 'src')]
 
 def level(fl):
     u = [f.upper() for f in fl]
@@ -28,16 +28,18 @@ def level(fl):
     if '/O1' in u: return '-Os'
     return '-O2'
 
-work = []; src = os.path.join(root, 'src')
+SUB = os.environ.get('CL_SRC', 'src')   # src/stubs: the stub files, as upstream builds them (objects stubs_<name>.obj)
+STUBS = SUB != 'src'; STUB_FLAGS = ['/Og', '/Oi', '/Ot', '/Oy', '/Ob2', '/Gs', '/GF', '/Gr']
+work = []; src = os.path.join(root, SUB)
 for n in sorted(os.listdir(src)):
     if not n.endswith('.cpp') or (only and n not in only): continue
-    p = os.path.join(src, n); fl = build.file_flags(open(p, encoding='utf-8').read(), n, cfg)
-    tu = os.path.join(root, 'build', 'gen', n[:-4] + '_tu.cpp')
+    p = os.path.join(src, n); fl = STUB_FLAGS if STUBS else build.file_flags(open(p, encoding='utf-8').read(), n, cfg)
+    tu = os.path.join(root, 'build', 'gen', n[:-4] + '_tu.cpp') if not STUBS else ''
     whole = '--sse' if '/arch:SSE' in fl else '--whole'      # the console's compiler had leave to use SSE, or not
     work.append((n, tu if os.path.exists(tu) else p, level(fl), whole))
 
 def one(w):
-    n, p, lv, whole = w; o = os.path.join(out, 'obj', n[:-4] + '.obj')
+    n, p, lv, whole = w; o = os.path.join(out, 'obj', ('stubs_' if STUBS else '') + n[:-4] + '.obj')
     cmd = ['python3', FU, whole] + base + [lv, '-c', '-o', o, p]
     t = time.time()
     try:
