@@ -104,7 +104,8 @@ def run_many(sets, prefix=''):
         return
     between_tests()
     for (objs, label), n in zip(sets, NAMES): link(objs, n, label)
-    r = play(['H2C_%s_test.exe' % n for n in NAMES[:len(sets)]], len(sets))
+    r = play(['H2C_%s_test.exe' % n for n in NAMES[:len(sets)]], max(2, len(sets)))   # (determinism.py wants two runs or
+    # more: a lone set plays twice, its second run the same build again)
     for i, (objs, label) in enumerate(sets, 1):
         if not re.search(r'%d_fast\s+\d+ ticks' % i, r.stdout) or not os.path.exists(run_dir(i) + r'\trace.txt'):
             log('NO RUN', label, r.stdout[-1500:]); sys.exit(1)
