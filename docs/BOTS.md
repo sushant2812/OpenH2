@@ -421,9 +421,18 @@ play exactly as bots45.
 
 - **The tool:** the mesh comes from h2r's tool. `h2.exe bots nav <map> --data <folder>` writes
   `<folder>/bots/<map>.0.bots`.
-- **Where the game looks:** `H2N_BOTS_NAV_DIR`, else `.\h2classic\bots` below its working folder (the launcher's).
-- **Making them:** `python scripts/bots_nav_build.py` makes or copies all 12 files there and writes a `README.txt` with
-  the tool's version. It was checked with h2r ecd07e234d and its `h2.exe` of 2026-12-21 (file format 4, generator 8).
+- **Shipped:** H2Classic ships the 12 retail maps' files in `launcher/bots/` (in a release, `bots\` beside the exe), with
+  a `README.txt` of what is in them and the tool they came from. They hold each map's walkable areas and links and its
+  collision surfaces as triangles, made from the maps of the 1.0 disc (the XBE H2Classic checks), so every player's
+  maps carry the same fingerprints.
+- **Where the game looks** (`nav_dirs`): `H2N_BOTS_NAV_DIR` alone when it is set; else `.\h2classic\bots` below its
+  working folder (files made on this PC), then `bots\` beside the exe (the shipped ones). A file there that cannot be
+  used (made from another build of the map, or damaged) is logged and the next folder is tried. With none, the log says
+  where it looked and the bots wander.
+- **Making them:** `python scripts/bots_nav_build.py` makes or copies all 12 files into the launcher's `h2classic\bots`
+  (or `--out <folder>`: `--out launcher\bots` in the repository makes the shipped copy again) and writes the
+  `README.txt` with the tool's version. It was checked with h2r ecd07e234d and its `h2.exe` of 2026-12-21 (file format
+  4, generator 8).
 - **Fingerprint check:** each file carries the fingerprint of the map it was made from (FNV-1a 64 over the map's
   0x800-byte cache header, h2r `crates/live/bots/src/autonav.rs`). A file made from another build of the map is not
   used, unless `H2N_BOTS_NAV_ANYMAP=1`.

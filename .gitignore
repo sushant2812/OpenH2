@@ -76,3 +76,4 @@ __pycache__/
 Thumbs.db
 
 launcher/*
+!launcher/bots/

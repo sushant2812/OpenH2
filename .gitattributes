@@ -5,4 +5,5 @@
 tools/xdkw/* text eol=lf
 *.ico binary
 *.res binary
+*.bots binary
 *.a binary

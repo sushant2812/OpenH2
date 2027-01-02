@@ -3,8 +3,9 @@ tool from the disc's maps, put where the game looks for them.
 
 python scripts/bots_nav_build.py [--maps-dir "<disc>\\maps"] [--out <folder>] [--h2 <h2r's h2.exe>] [--maps a,b] [--force]
 
-The game (layer3/bots_nav.c) reads H2N_BOTS_NAV_DIR, else .\\h2classic\\bots below its working folder (the launcher's
-h2classic\\bots, the default --out here). Each file is stamped with the fingerprint of the map it was made from (FNV-1a
+The game (layer3/bots_nav.c) reads H2N_BOTS_NAV_DIR when it is set; else .\\h2classic\\bots below its working folder (the
+launcher's h2classic\\bots, the default --out here), then bots\\ beside the exe: H2Classic ships the 12 files there
+(launcher\\bots in the repository; --out <repository>\\launcher\\bots makes that copy again). Each file is stamped with the fingerprint of the map it was made from (FNV-1a
 over the map's 0x800-byte cache header, h2r crates/live/bots/src/autonav.rs); a file whose stamp matches the map is up to
 date and is kept unless --force. A file already made elsewhere (--from, h2c-build/botsnav_data/bots by default) with the
 right stamp is copied instead of made again: h2r's tool takes 17-40 s a map.
@@ -105,10 +106,15 @@ def main():
             shutil.copyfile(made, dst)
             print("%-14s made in %.0f s (generator %d)" % (m, time.time() - t0, stamp[1])); notes.append((m, stamp, "made"))
     with open(os.path.join(args.out, "README.txt"), "w") as f:
-        f.write("The bots' navigation files, one a multiplayer map: made by h2r's tool (h2.exe bots nav <map> --data <folder>)\n"
-                "from the disc's maps; remade with Halo-2-Classic's scripts/bots_nav_build.py (bots-wt).\n"
-                "The game reads them from here, or from H2N_BOTS_NAV_DIR.\n\n")
-        f.write("tool: %s\nmaps: %s\n\n" % (version, args.maps_dir))
+        f.write("The bots' navigation files, one for each multiplayer map, made by h2r's tool (h2.exe bots nav <map> --data\n"
+                "<folder>) from the maps of the Halo 2 disc (game version 1.0); scripts/bots_nav_build.py makes them again.\n\n"
+                "What is in them: the map's walkable areas and the ways between them (walks, drops, jumps, crouch jumps, lifts,\n"
+                "teleporters), and the map's collision surfaces as triangles (the bots' walls and line of sight).\n\n"
+                "Where the game looks for a map's file (layer3/bots_nav.c): H2N_BOTS_NAV_DIR when it is set; else h2classic\\bots,\n"
+                "then bots\\ beside the exe (the copy H2Classic ships: launcher\\bots in the repository). Each file carries the\n"
+                "fingerprint of the map file it was made from; a file made from another build of the map is not used (the bots\n"
+                "wander), unless H2N_BOTS_NAV_ANYMAP=1.\n\n")
+        f.write("tool: %s (file format 4, generator 8)\n\n" % version)
         for m, (fmt, gen, fp), how in notes:
             f.write("%-14s format %d, generator %d, map fingerprint %016x (%s)\n" % (m, fmt, gen, fp, how))
     print("%d of %d ready in %s" % (len(notes), len(args.maps.split(",")), args.out))

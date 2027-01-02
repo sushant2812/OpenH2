@@ -47,6 +47,9 @@ Start `H2Classic Settings.exe`, choose your desired settings, and press Start Ga
 - Split screen with up to four controllers, controller vibration, and full keyboard + mouse support with mappable keys.
 - Software sound engine recreated to produce audio 1:1 to Xbox's original.
 - System link with consoles and xemu, using the XBE's own network library (UDP tunnel in xemu required. Network > Attached to > UDP Tunnel. Set Remote <IP>:9369 and Bind <IP>:9368. Enable).
+- **Bots** in split screen multiplayer: up to 15 computer players (Custom Game Setup, then Bots...) in every game type on
+  the 12 maps. They find their way about, fight by skill, play the objective and drive vehicles, knowing only what a
+  player could. See [docs/BOTS.md](docs/BOTS.md).
 - EXIT added to the main menu, so the game can be closed from full screen.
 
 Xbox Live/Insignia is not available.
@@ -67,8 +70,8 @@ notes for every build are in [docs/DEVLOG.txt](docs/DEVLOG.txt).
 | `docs/` | Build instructions, the change log (each build's notes) and the developer log |
 | `generated/` | Tables made by the analysis scripts: which retail address each data symbol and vtable stands for, which functions run from the XBE, and the code pointers in the game's data. Addresses and names only: no bytes of the XBE |
 | `generated15/` | v1.5 tables made by the analysis scripts: which retail address each data symbol and vtable stands for, which functions run from the XBE, and the code pointers in the game's data for v1.5. Addresses and names only: no bytes of the XBE |  
-| `launcher/` | H2Classic Settings (`h2c_settings.c`), the test launcher (`.cmd` + `.ps1`) and `make_keys.py` |
-| `layer3/` | The Windows layer: start-up and loading (`main.c`, `retail.c`), the renderer (`gfx9.c`, `xd3d.cpp`, `gfx_aa.c`), sound (`apu.c`, `apu_dsp.c`, `xdsound.cpp`), controllers (`input.c`, `xpad.cpp`), saves (`xsave.cpp`, `xsign.c`), files (`xapi.c`, `xiso.c`), the network (`xnet.c`, `xnetx.c`), the kernel's services (`xkernel.c`, `xcrypt.c`), frame timing and in-between frames (`timing.c`, `interp.c`) |
+| `launcher/` | H2Classic Settings (`h2c_settings.c`), the test launcher (`.cmd` + `.ps1`), `make_keys.py`, and `bots/`: the bots' navigation files for the 12 multiplayer maps (shipped beside the exe) |
+| `layer3/` | The Windows layer: start-up and loading (`main.c`, `retail.c`), the renderer (`gfx9.c`, `xd3d.cpp`, `gfx_aa.c`), sound (`apu.c`, `apu_dsp.c`, `xdsound.cpp`), controllers (`input.c`, `xpad.cpp`), saves (`xsave.cpp`, `xsign.c`), files (`xapi.c`, `xiso.c`), the network (`xnet.c`, `xnetx.c`), the kernel's services (`xkernel.c`, `xcrypt.c`), frame timing and in-between frames (`timing.c`, `interp.c`), the multiplayer bots (`bots*.c`) |
 | `res/` | Icons and version resources |
 | `scripts/` | The analysis and build scripts (Python): compiling the decompilation for the PC, rewriting the objects, generating the tables, and reading crash dumps |
 | `scripts15/` | The analysis and build scripts (Python) for v1.5: compiling the decompilation for the PC, rewriting the objects, generating the tables, and reading crash dumps for v1.5 |
@@ -85,6 +88,10 @@ notes for every build are in [docs/DEVLOG.txt](docs/DEVLOG.txt).
   Diego Gutierrez; [Playdead's temporal reprojection](https://github.com/playdeadgames/temporal); NVIDIA's
   [DLSS](https://github.com/NVIDIA/DLSS). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - [xemu](https://xemu.app) served as a reference for how the console's hardware behaves.
+- [h2r](https://github.com/0xdeafcafe/h2r) by Alexander Forbes-Reed: its tool made the bots' navigation files, and the
+  bots' route following, weapon and objective plans follow its bots.
+- [OpenCE](https://github.com/OpenCommunityEdition/OpenCE): the bots' fight rules and their numbers by skill come from its
+  Halo 1 bots.
 
 # Legal
 
@@ -97,6 +104,9 @@ This repository does not contain, and the program does not include, any of the f
 - the game: its executable, maps, textures, sound, movies or other data;
 - the Xbox SDK or any other Microsoft material;
 - console keys or BIOS images.
+
+The one exception is `launcher/bots/`: the bots' navigation files, which h2r's tool made from the 12 multiplayer maps'
+collision geometry (the walkable areas and the collision surfaces as triangles; no textures, sound or other content).
 
 You need your own copy of the game, from a disc you are legally entitled to use.
 

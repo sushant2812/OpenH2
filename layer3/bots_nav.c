@@ -3,8 +3,9 @@
  *
  * The retail multiplayer maps carry no pathfinding data (the campaign's do, for the AI), so the mesh is made outside the
  * game by h2r's tool from each map's collision: `h2 bots nav <map> --data <dir>` writes <dir>/bots/<map>.<bsp>.bots
- * (h2r crates/live/bots/src/cache.rs, nav.rs). The file is built from the disc, so it is not shipped: each player makes
- * it from their own maps. The game looks for it in H2N_BOTS_NAV_DIR, else h2classic\bots.
+ * (h2r crates/live/bots/src/cache.rs, nav.rs). H2Classic ships the 12 retail maps' files (launcher\bots in the
+ * repository, bots\ beside the exe). The game looks for a map's file in H2N_BOTS_NAV_DIR alone when it is set; else in
+ * h2classic\bots (made on this PC), then in bots\ beside the exe (nav_dirs).
  *
  * The file (little-endian): "H2BT", the format (4), the generator's version, the source map's fingerprint (8 bytes), the
  * mesh's length and the mesh: "H2NV", its format (2), the areas (each its outline's vertex count, the vertices - x y z
@@ -1132,22 +1133,28 @@ static void nav_dump(void)
 		}
 	}
 }
-static void nav_load(const char *map)
+/* the folders a map's file is looked for in: H2N_BOTS_NAV_DIR alone when it is set; else h2classic\bots (files made on
+   this PC: scripts/bots_nav_build.py, or h2r's tool by hand), then bots\ beside the exe (the files H2Classic ships:
+   launcher\bots in the repository) */
+static int nav_dirs(char dirs[2][MAX_PATH])
 {
-	const char *dir = getenv("H2N_BOTS_NAV_DIR"), *why = "";
-	char path[MAX_PATH];
+	const char *dir = getenv("H2N_BOTS_NAV_DIR");
+	char *slash;
+	if (dir && *dir) { snprintf(dirs[0], MAX_PATH, "%s", dir); return 1; }
+	snprintf(dirs[0], MAX_PATH, ".\\h2classic\\bots");
+	if (!GetModuleFileNameA(NULL, dirs[1], MAX_PATH - 8) || !(slash = strrchr(dirs[1], '\\'))) return 1;
+	strcpy(slash + 1, "bots");
+	return 2;
+}
+/* one folder's file for the map: 1 loaded, 0 there but not used (made from another build of the map, or damaged),
+   -1 none there */
+static int nav_try(const char *map, const char *path)
+{
+	const char *why = "";
 	FILE *f;
 	unsigned char *bytes = NULL;
 	long size;
-	nav_free();
-	if (!dir || !*dir) dir = ".\\h2classic\\bots";
-	snprintf(path, sizeof(path), "%s\\%s.0.bots", dir, map);
-	if (!(f = h2n_real_fopen(path, "rb")))
-	{
-		h2n_log("bots: nav: no navigation file for %s (looked for %s; make it with h2r's tool: h2 bots nav %s --data <folder>, then copy bots\\%s.0.bots there or set H2N_BOTS_NAV_DIR) - the bots wander\n",
-			map, path, map, map);
-		return;
-	}
+	if (!(f = h2n_real_fopen(path, "rb"))) return -1;
 	fseek(f, 0, SEEK_END); size = ftell(f); fseek(f, 0, SEEK_SET);
 	if (size > 0 && size < (64l << 20) && (bytes = malloc(size)) && fread(bytes, 1, size, f) == (size_t)size)
 	{
@@ -1156,7 +1163,7 @@ static void nav_load(const char *map)
 		const char *any = getenv("H2N_BOTS_NAV_ANYMAP");
 		if (size >= 20) memcpy(&made_from, bytes + 12, 8);
 		if (checked && have != made_from && !(any && *any == '1'))
-			h2n_log("bots: nav: %s was made from another build of %s.map (its fingerprint %016llx, this one's %016llx) - not used, the bots wander; make it again with h2r's tool (h2 bots nav), or set H2N_BOTS_NAV_ANYMAP=1 to use it anyway\n",
+			h2n_log("bots: nav: %s was made from another build of %s.map (its fingerprint %016llx, this one's %016llx) - not used; make it again with h2r's tool (h2 bots nav), or set H2N_BOTS_NAV_ANYMAP=1 to use it anyway\n",
 				path, map, made_from, have);
 		else if (nav_parse(bytes, size, &why))
 		{
@@ -1171,13 +1178,38 @@ static void nav_load(const char *map)
 				map, g_nav.nareas, out, g_nav.nlinks, list, g_nav.ncorners, path, g_nav.generator,
 				!checked ? "the map file not found to check it against" : have == made_from ? "made from this map" : "made from another build of the map: H2N_BOTS_NAV_ANYMAP");
 		}
-		else h2n_log("bots: nav: %s can't be used: %s - the bots wander\n", path, why);
+		else h2n_log("bots: nav: %s can't be used: %s\n", path, why);
 	}
-	else h2n_log("bots: nav: %s can't be read - the bots wander\n", path);
+	else h2n_log("bots: nav: %s can't be read\n", path);
 	free(bytes);
 	fclose(f);
 	if (!g_nav.loaded) nav_free();
-	else { nav_walks_back(); nav_winding(); nav_long_drops(); nav_lift_pads(); nav_goals(); nav_ledges(); nav_dump(); }
+	return g_nav.loaded ? 1 : 0;
+}
+static void nav_load(const char *map)
+{
+	char dirs[2][MAX_PATH], path[MAX_PATH], looked[2 * MAX_PATH + 16];
+	int ndirs, d, found = 0;
+	nav_free();
+	ndirs = nav_dirs(dirs);
+	looked[0] = 0;
+	for (d = 0; d < ndirs; d++)
+	{
+		int got;
+		snprintf(path, sizeof(path), "%s\\%s.0.bots", dirs[d], map);
+		got = nav_try(map, path);
+		if (got == 1) break;
+		if (got == 0) found = 1;
+		snprintf(looked + strlen(looked), sizeof(looked) - strlen(looked), "%s%s", looked[0] ? " and " : "", path);
+	}
+	if (!g_nav.loaded)
+	{
+		if (found) h2n_log("bots: nav: no navigation file for %s that can be used (looked for %s) - the bots wander\n", map, looked);
+		else h2n_log("bots: nav: no navigation file for %s (looked for %s; H2Classic ships them in bots\\ beside the exe, or make one with h2r's tool: h2 bots nav %s --data <folder>, then copy bots\\%s.0.bots to h2classic\\bots) - the bots wander\n",
+			map, looked, map, map);
+		return;
+	}
+	nav_walks_back(); nav_winding(); nav_long_drops(); nav_lift_pads(); nav_goals(); nav_ledges(); nav_dump();
 }
 
 /* the running multiplayer game's map (its scenario's file name), its mesh loaded when it changed */
