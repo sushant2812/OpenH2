@@ -985,3 +985,37 @@ takes a real controller's or keyboard's input. In one run player 0 moved about, 
   again.
 - **Films:** films replay the bots' recorded actions, so replays do not depend on the bots' code. They replay on the
   PC that recorded them.
+
+## What is left (2027-01-01)
+
+In the order suggested:
+
+1. **Untested paths** (cheap, automated): objective games started from the menus (the tests start them with
+   `H2N_AUTOVARIANT`), and games of more than two teams (the autostart makes two).
+2. **Gameplay gaps** (see "Known limits" above):
+   - a carrier of the flag, the ball or the bomb never drops it to shoot, so on big maps a CTF carrier is often killed
+     on the way home. This is the weakest part of CTF: do it first of these;
+   - a bot playing the objective takes no vehicle, so no carrier drives the flag home;
+   - bots do not get out of a vehicle to fight, and board only from the ground beside it;
+   - a bot takes a Warthog's gun only while it is almost still: a human driver has to stop for it.
+3. **Flying the Banshee:** the last of phase 5, and the biggest piece left. A bot that boards a Banshee gets out. The
+   navigation mesh is the ground's only, so flight needs its own ways through the air, a height to keep and places to
+   land.
+4. **The navigation files' faults** (see "Known limits"): Midship's lower lifts, Waterworks' four crouch jumps, the long
+   drops that hold a bot on Cyclotron, Foundation and Zanzibar, and Lockout's north curb. The bots give these up and go
+   round; a fall into Lockout's pit is still possible now and then.
+5. **Decisions for the project:**
+   - the README's Legal section names `launcher/bots/` as the one exception to "no game data" (the files hold the
+     maps' collision geometry): its wording;
+   - the fight's rules and numbers by skill come from OpenCE's bots, which are AGPL-3.0 (H2Classic is GPL-3.0-or-later
+     with an additional permission for the Xbox SDK): whether `bots_fight.c` counts as derived from OpenCE's code.
+6. **Housekeeping:**
+   - a release needs the `bots\` folder beside the exe (`launcher/bots/`); nothing in the repository packages
+     releases;
+   - the build scripts outside the repository (`h2c-build/build_wt.sh`, `build_v10.sh`, `build_clangmix4.sh`, which
+     `clangmix15/link.sh` runs) do not list the bots' files, so they no longer link main; the repository's
+     `tools/build3.sh`, `tools/clang/build_port.sh` and `tools/clang/build_clangmix4.sh` do;
+   - the `bots-wt` worktree (branch `bots-phase0`, all of it in main) can be removed.
+
+Not planned: bots in System Link or co-op games. They join split screen games only, and the Bots item is on split
+screen's Custom Game Setup only.
