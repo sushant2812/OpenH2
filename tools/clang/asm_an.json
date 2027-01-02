@@ -1,0 +1,690 @@
+{
+ "actor_lifecycle.obj": [
+  [
+   "?actor_get_movement_direction@@YI_NJPAX@Z",
+   "code, external in clang"
+  ]
+ ],
+ "async.obj": [
+  [
+   "?async_count_pending_tasks@@YIJXZ",
+   "clang lacks it (vc71 code)"
+  ]
+ ],
+ "cache_copy_requests.obj": [
+  [
+   "?cache_copy_buffer_reclaim@@YGXJJ@Z",
+   "code, external in clang"
+  ]
+ ],
+ "camera_observer_view.obj": [
+  [
+   "?camera_observer_player_get_view_state@@YIPAUs_player_state@@J@Z",
+   "code, external in clang"
+  ]
+ ],
+ "campaign_startup.obj": [
+  [
+   "?campaign_on_map_started@@YGXPBUs_campaign_start_options_view@@@Z",
+   "code, external in clang"
+  ]
+ ],
+ "cutscene_camera_motion.obj": [
+  [
+   "?camera_scripting_on_director_update@@YGXJJPAUs_observer_command@@@Z",
+   "code, external in clang"
+  ]
+ ],
+ "cutscene_draw.obj": [
+  [
+   "?cutscene_draw_overlay@@YIXXZ",
+   "code, external in clang"
+  ],
+  [
+   "?cutscene_draw_subtitle@@YIXXZ",
+   "code, external in clang"
+  ]
+ ],
+ "cutscene_state.obj": [
+  [
+   "?cutscene_letterbox_get_rectangles@@YIXPAUshort_rectangle2d@@00@Z",
+   "code, external in clang"
+  ],
+  [
+   "?g_510c50@@3PAUs_cutscene_globals@@A",
+   "plan data (retail address either way)"
+  ]
+ ],
+ "effect_instances.obj": [
+  [
+   "?effects_advance_tick@@YIXXZ",
+   "code, external in clang"
+  ]
+ ],
+ "fog_view_state.obj": [
+  [
+   "?fog_state_compute_for_view@@YIXJPAEPBTpoint3f@@PBTvector3f@@E_N@Z",
+   "code, external in clang"
+  ]
+ ],
+ "font_loading.obj": [
+  [
+   "?font_table_entry_line_spacing@@YIJJ@Z",
+   "code, external in clang"
+  ]
+ ],
+ "game_loop.obj": [
+  [
+   "?game_loop_tick@@YIXXZ",
+   "code, external in clang"
+  ]
+ ],
+ "game_map_begin.obj": [
+  [
+   "?game_map_begin@@YGXPBUs_game_options@@@Z",
+   "code, external in clang"
+  ]
+ ],
+ "game_options_defaults.obj": [
+  [
+   "?game_options_apply@@YIXPBUs_game_options@@@Z",
+   "code, external in clang"
+  ],
+  [
+   "?game_options_set_defaults@@YIXPAUs_game_options@@@Z",
+   "code, external in clang"
+  ]
+ ],
+ "game_state_memory.obj": [
+  [
+   "?game_state_write_next_copy@@YIXXZ",
+   "code, external in clang"
+  ]
+ ],
+ "game_state_module_callbacks.obj": [
+  [
+   "?sounds_after_load@@YGXK@Z",
+   "code, external in clang"
+  ]
+ ],
+ "game_state_modules.obj": [
+  [
+   "?game_state_modules_call_after_load@@YIXK@Z",
+   "code, external in clang"
+  ],
+  [
+   "?game_state_modules_call_before_load@@YIXK@Z",
+   "code, external in clang"
+  ]
+ ],
+ "geometry_cache_blocks.obj": [
+  [
+   "?geometry_cache_block_on_freed@@YGXJ@Z",
+   "code, external in clang"
+  ]
+ ],
+ "globals.obj": [
+  [
+   "?g_4e6948@@3PAUs_game_options_view@@A",
+   "plan data (retail address either way)"
+  ]
+ ],
+ "input_gamepads.obj": [
+  [
+   "?input_update_all@@YIXXZ",
+   "code, external in clang"
+  ]
+ ],
+ "level_catalog.obj": [
+  [
+   "?level_find_campaign_by_filename@@YIPAUs_entry_a@@PBD@Z",
+   "code, external in clang"
+  ]
+ ],
+ "list_widget_navigation.obj": [
+  [
+   "?assign_items@c_ui_item_list@@QAEXJ@Z",
+   "code, external in clang"
+  ],
+  [
+   "?select_datum@c_ui_item_list@@QAEXJ@Z",
+   "code, external in clang"
+  ],
+  [
+   "?select_item@c_ui_item_list@@QAEXF@Z",
+   "code, external in clang"
+  ]
+ ],
+ "loading_text_and_views.obj": [
+  [
+   "?render_view_initialize@@YIXJJJPAUs_render_view_setup@@JJPBUs_render_camera_source@@@Z",
+   "code, external in clang"
+  ]
+ ],
+ "looping_sounds.obj": [
+  [
+   "?looping_sounds_update@@YIX_N@Z",
+   "code, external in clang"
+  ]
+ ],
+ "main_frame_timing.obj": [
+  [
+   "?main_time_advance_frame@@YIMXZ",
+   "code, external in clang"
+  ],
+  [
+   "?main_time_is_synced_to_vblank@@YI_NXZ",
+   "code, external in clang"
+  ],
+  [
+   "?main_time_wait_for_vblank@@YIXXZ",
+   "code, external in clang"
+  ]
+ ],
+ "main_loop_frame.obj": [
+  [
+   "?main_loop_run_frame@@YIXXZ",
+   "code, external in clang"
+  ]
+ ],
+ "main_map_resources.obj": [
+  [
+   "?main_menu_request@@YGXJ@Z",
+   "code, external in clang"
+  ],
+  [
+   "?main_request_map_change@@YIXPBUs_game_options@@@Z",
+   "code, external in clang"
+  ]
+ ],
+ "main_map_transitions.obj": [
+  [
+   "?main_change_map@@YG_NPBUs_session_options@@@Z",
+   "code, external in clang"
+  ],
+  [
+   "?main_perform_pending_map_change@@YIXXZ",
+   "code, external in clang"
+  ]
+ ],
+ "main_requests.obj": [
+  [
+   "?main_globals@@3Us_main_globals@@A",
+   "plan data (retail address either way)"
+  ],
+  [
+   "?main_perform_level_restart@@YIXXZ",
+   "code, external in clang"
+  ]
+ ],
+ "main_revert.obj": [
+  [
+   "?main_perform_revert@@YIXXZ",
+   "code, external in clang"
+  ]
+ ],
+ "matrix4x3.obj": [
+  [
+   "?matrix4x3_to@@YGXPAUtransform4x3f@@PBUrigid_transform_scaled@@@Z",
+   "code, external in clang"
+  ]
+ ],
+ "matrix_products.obj": [
+  [
+   "?matrix4x3_concatenate@@YIHPBUtransform4x3f@@0PAU1@@Z",
+   "code, external in clang"
+  ]
+ ],
+ "menu_screens.obj": [
+  [
+   "??_7c_mp_controller_settings_game_list@@6B@",
+   "plan data (retail address either way)"
+  ],
+  [
+   "??_7c_mp_controller_settings_screen@@6B@",
+   "plan data (retail address either way)"
+  ],
+  [
+   "??_7c_pause_game_list@@6B@",
+   "plan data (retail address either way)"
+  ],
+  [
+   "??_7c_profile_variant_menu@@6B@",
+   "plan data (retail address either way)"
+  ],
+  [
+   "?get_load_proc@c_mp_controller_settings_screen@@UAEP6GPAVc_ui_screen@@PAUs_screen_parameters@@@ZXZ",
+   "code, external in clang"
+  ],
+  [
+   "?mp_controller_settings_screen_load@@YGPAVc_ui_screen@@PAUs_screen_parameters@@@Z",
+   "code, external in clang"
+  ],
+  [
+   "?v20@c_pause_game_list@@UAEXPAVc_ui_widget@@J@Z",
+   "code, external in clang"
+  ]
+ ],
+ "object_baked_lighting.obj": [
+  [
+   "?dword_flag_set@@YIXPAKJ_N@Z",
+   "clang lacks it (vc71 code)"
+  ],
+  [
+   "?object_is_settling_after_creation@@YI_NJ@Z",
+   "code, external in clang"
+  ]
+ ],
+ "object_surface_lighting.obj": [
+  [
+   "?bitmap_find_full_texture@@YIPAUD3DTexture@@PAUs_bitmap_data@@@Z",
+   "code, external in clang"
+  ],
+  [
+   "?bitmap_get_texture_at_bias@@YIPAUD3DTexture@@PAUs_bitmap_data@@M@Z",
+   "code, external in clang"
+  ],
+  [
+   "?bitmap_request_full_texture@@YIPAUD3DTexture@@PAUs_bitmap_data@@@Z",
+   "code, external in clang"
+  ],
+  [
+   "?surface_bitmap_texture@@YIPAUD3DTexture@@PAUs_bitmap_data@@KM@Z",
+   "clang lacks it (vc71 code)"
+  ]
+ ],
+ "object_transforms.obj": [
+  [
+   "?object_nodes_complete_for_rendering@@YGPBUtransform4x3f@@JPBEPBU1@@Z",
+   "code, external in clang"
+  ],
+  [
+   "?object_sample_animation_pose@@YIXJPAUs_render_model_default_nodes@@PAUs_animation_state@@JJPAE@Z",
+   "code, external in clang"
+  ]
+ ],
+ "pause_game.obj": [
+  [
+   "??_7c_pause_game_list@@6B@",
+   "plan data (retail address either way)"
+  ],
+  [
+   "?handle_item@c_pause_game_list@@QAEXPAPAUs_controller_reference@@PAJ@Z",
+   "code, external in clang"
+  ]
+ ],
+ "physical_memory.obj": [
+  [
+   "?physical_memory_used_pages@@YIJPAUs_physical_object@@J@Z",
+   "code, external in clang"
+  ],
+  [
+   "?set_page_count@s_physical_object@@QAEXJ@Z",
+   "code, external in clang"
+  ]
+ ],
+ "player_lifecycle.obj": [
+  [
+   "?player_predict_spawn_resources@@YIXJ@Z",
+   "code, external in clang"
+  ]
+ ],
+ "profile_and_variant_screens.obj": [
+  [
+   "??_7c_look_sensitivity_settings_edit_list@@6B@",
+   "plan data (retail address either way)"
+  ],
+  [
+   "??_7c_variant_category_options_list@@6B@",
+   "plan data (retail address either way)"
+  ],
+  [
+   "??_7c_variant_parameter_setting_list@@6B@",
+   "plan data (retail address either way)"
+  ],
+  [
+   "??_7c_variant_parameter_setting_screen@@6B@",
+   "plan data (retail address either way)"
+  ],
+  [
+   "?v17@c_variant_category_options_list@@UAEXXZ",
+   "code, external in clang"
+  ],
+  [
+   "?v17@c_variant_parameter_setting_list@@UAEXXZ",
+   "code, external in clang"
+  ],
+  [
+   "?v19@c_variant_parameter_setting_screen@@UAEXXZ",
+   "code, external in clang"
+  ],
+  [
+   "?v1@c_widget@@UAEXXZ",
+   "clang lacks it (vc71 code)"
+  ],
+  [
+   "?v20@c_look_sensitivity_settings_edit_list@@UAEXPAVc_ui_widget@@J@Z",
+   "code, external in clang"
+  ],
+  [
+   "?v20@c_variant_category_options_list@@UAEXPAVc_ui_widget@@J@Z",
+   "code, external in clang"
+  ],
+  [
+   "?v20@c_variant_parameter_setting_list@@UAEXPAVc_ui_widget@@J@Z",
+   "code, external in clang"
+  ],
+  [
+   "?variant_category_screen_load@@YGPAVc_ui_screen@@PAUs_screen_parameters@@@Z",
+   "code, external in clang"
+  ],
+  [
+   "?variant_setting_screen_open@@YIXJJJG_N@Z",
+   "code, external in clang"
+  ]
+ ],
+ "record_pool.obj": [
+  [
+   "?record_pool_activate@@YIXPAUs_record_pool@@@Z",
+   "code, external in clang"
+  ],
+  [
+   "?record_pool_allocate@@YIJPAUs_record_pool@@@Z",
+   "code, external in clang"
+  ],
+  [
+   "?record_pool_lookup@@YIPAEPAUs_record_pool@@J@Z",
+   "code, external in clang"
+  ]
+ ],
+ "render_frame_views.obj": [
+  [
+   "?render_draw_and_present_frame@@YIXXZ",
+   "code, external in clang"
+  ],
+  [
+   "?render_draw_game_views@@YIXXZ",
+   "code, external in clang"
+  ]
+ ],
+ "render_queue.obj": [
+  [
+   "?planar_camera_from_view@@YIXPBUs_planar_camera_source@@PAUs_planar_camera@@PBE@Z",
+   "code, external in clang"
+  ]
+ ],
+ "scenario_structure_change.obj": [
+  [
+   "?structure_change@@YG_NF_N@Z",
+   "code, external in clang"
+  ]
+ ],
+ "screen_parameters.obj": [
+  [
+   "?screen_parameters_initialize@@YIXPAUs_message@@GPAKFJJJ@Z",
+   "code, external in clang"
+  ]
+ ],
+ "screen_widget_core.obj": [
+  [
+   "?v19@c_ui_screen@@UAEXXZ",
+   "code, external in clang"
+  ],
+  [
+   "?v1@c_widget@@UAEXXZ",
+   "code, external in clang"
+  ]
+ ],
+ "settings_and_options_screens.obj": [
+  [
+   "??0c_profile_variant_menu@@QAE@G@Z",
+   "code, external in clang"
+  ],
+  [
+   "??_7c_look_sensitivity_settings_edit_list@@6B@",
+   "plan data (retail address either way)"
+  ],
+  [
+   "??_7c_look_sensitivity_settings_screen@@6B@",
+   "plan data (retail address either way)"
+  ],
+  [
+   "??_7c_mp_controller_settings_game_list@@6B@",
+   "plan data (retail address either way)"
+  ],
+  [
+   "??_7c_profile_variant_menu@@6B@",
+   "plan data (retail address either way)"
+  ],
+  [
+   "?get_item_count@c_profile_variant_menu@@UAEJXZ",
+   "code, external in clang"
+  ],
+  [
+   "?get_load_proc@c_look_sensitivity_settings_screen@@UAEP6GPAVc_ui_screen@@PAUs_screen_parameters@@@ZXZ",
+   "code, external in clang"
+  ],
+  [
+   "?handle_item@c_profile_variant_menu@@QAEXPAPAUs_controller_reference@@PAJ@Z",
+   "code, external in clang"
+  ],
+  [
+   "?list_item_iterator_next@@YI_NPAUs_list_item_iterator@@@Z",
+   "code, external in clang"
+  ],
+  [
+   "?look_sensitivity_settings_screen_load@@YGPAVc_ui_screen@@PAUs_screen_parameters@@@Z",
+   "code, external in clang"
+  ],
+  [
+   "?v19@c_look_sensitivity_settings_screen@@UAEXXZ",
+   "code, external in clang"
+  ],
+  [
+   "?v20@c_mp_controller_settings_game_list@@UAEXPAVc_ui_widget@@J@Z",
+   "code, external in clang"
+  ],
+  [
+   "?v20@c_profile_variant_menu@@UAEXPAVc_ui_widget@@J@Z",
+   "code, external in clang"
+  ]
+ ],
+ "shader_pass_parameters.obj": [
+  [
+   "?g_485ac2@@3EA",
+   "plan data (retail address either way)"
+  ]
+ ],
+ "simulation_world_and_updates.obj": [
+  [
+   "?simulation_apply_tick_update@@YGXPAE@Z",
+   "code, external in clang"
+  ]
+ ],
+ "sound_effect_playback.obj": [
+  [
+   "?sound_play_with_effect@@YIJPAUs_sound_play_state@@J@Z",
+   "code, external in clang"
+  ]
+ ],
+ "sound_playback.obj": [
+  [
+   "?sound_playback_start@@YIJJPAUs_looping_detail_request@@PAJ@Z",
+   "code, external in clang"
+  ],
+  [
+   "?sound_system_fade_out_and_stop_all@@YIXXZ",
+   "code, external in clang"
+  ],
+  [
+   "?sound_system_pause_or_resume@@YIXJ@Z",
+   "code, external in clang"
+  ],
+  [
+   "?sound_system_reset_for_map@@YIXXZ",
+   "code, external in clang"
+  ],
+  [
+   "?sound_system_update@@YIXXZ",
+   "code, external in clang"
+  ],
+  [
+   "?sound_system_update_time@@YIXXZ",
+   "code, external in clang"
+  ],
+  [
+   "?sound_system_update_while_waiting@@YIXXZ",
+   "code, external in clang"
+  ]
+ ],
+ "structure_cluster_portals.obj": [
+  [
+   "?cluster_get_sky@@YI_NJPAJPATvector3f@@PA_N@Z",
+   "code, external in clang"
+  ]
+ ],
+ "structure_location.obj": [
+  [
+   "?location_find_for_position@@YIXPAUs_location@@PBTpoint3f@@@Z",
+   "code, external in clang"
+  ]
+ ],
+ "text_layout.obj": [
+  [
+   "?text_measure_string@@YIXPBGPBUshort_rectangle2d@@PAU1@2M@Z",
+   "code, external in clang"
+  ]
+ ],
+ "texture_cache_bitmaps.obj": [
+  [
+   "?g_4e6460@@3KA",
+   "plan data (retail address either way)"
+  ],
+  [
+   "?g_4e6464@@3PAUs_physical_object@@A",
+   "plan data (retail address either way)"
+  ],
+  [
+   "?g_4e647a@@3_NA",
+   "plan data (retail address either way)"
+  ],
+  [
+   "?g_4e647c@@3MA",
+   "plan data (retail address either way)"
+  ],
+  [
+   "?g_4e6488@@3JA",
+   "plan data (retail address either way)"
+  ],
+  [
+   "?texture_cache_bitmap_fetch_texture@@YIPAUD3DTexture@@PAUs_bitmap_data@@KM@Z",
+   "code, external in clang"
+  ],
+  [
+   "?texture_cache_initialize_for_new_map@@YIXXZ",
+   "code, external in clang"
+  ],
+  [
+   "?texture_cache_update_scale@@YIXXZ",
+   "code, external in clang"
+  ]
+ ],
+ "timed_effects.obj": [
+  [
+   "?timed_effect_update@@YIPAUs_timed_effect_globals@@PAU1@@Z",
+   "code, external in clang"
+  ]
+ ],
+ "ui_drawing_and_resources.obj": [
+  [
+   "?player_slots_list_local_players@@YGXPAX00@Z",
+   "code, external in clang"
+  ]
+ ],
+ "ui_list_navigation.obj": [
+  [
+   "?v1@c_widget@@UAEXXZ",
+   "code, external in clang"
+  ]
+ ],
+ "ui_widgets.obj": [
+  [
+   "?delegate_register@@YIXPAUs_list_head@@PAVc_list_item_delegate@@@Z",
+   "code, external in clang"
+  ],
+  [
+   "?find_child@c_ui_widget@@QAEPAV1@JF_N@Z",
+   "code, external in clang"
+  ],
+  [
+   "?get_screen@c_ui_widget@@QAEPAVc_ui_screen@@XZ",
+   "code, external in clang"
+  ],
+  [
+   "?start_animation@c_ui_widget@@QAEXJ@Z",
+   "code, external in clang"
+  ]
+ ],
+ "unit_animation_access.obj": [
+  [
+   "?unit_animation_periodic_layer_active@@YI_NJ@Z",
+   "code, external in clang"
+  ]
+ ],
+ "unit_animation_control.obj": [
+  [
+   "?unit_eyes_look_at_target@@YIXJPBKJPAUtransform4x3f@@@Z",
+   "code, external in clang"
+  ]
+ ],
+ "unit_animation_layers.obj": [
+  [
+   "?unit_animation_channel_blend_active@@YI_NJ@Z",
+   "code, external in clang"
+  ]
+ ],
+ "unit_cameras.obj": [
+  [
+   "?camera_apply_player_look@@YGXPAX0PAUs_observer_command@@@Z",
+   "code, external in clang"
+  ]
+ ],
+ "user_interface_allocator.obj": [
+  [
+   "?user_interface_data_new@@YIPAUs_record_pool@@PBDJJ@Z",
+   "code, external in clang"
+  ]
+ ],
+ "user_interface_list_methods.obj": [
+  [
+   "??_Gc_main_menu_list@@UAEPAXI@Z",
+   "code, external in clang"
+  ]
+ ],
+ "view_projection_and_weather.obj": [
+  [
+   "?render_camera_get_clip_bounds@@YI_NPBUs_render_camera_viewport@@PAM@Z",
+   "code, external in clang"
+  ],
+  [
+   "?view_camera_from_placement@@YIXPAUs_view_camera_fields@@PBUs_camera_placement@@PBUs_view_grid_size@@2@Z",
+   "code, external in clang"
+  ],
+  [
+   "?view_compute_projection_matrices@@YIXPBUs_view_camera_fields@@PBUbox2f@@PAE@Z",
+   "code, external in clang"
+  ]
+ ],
+ "window_manager.obj": [
+  [
+   "?window_manager_go_back@@YIXJJ@Z",
+   "code, external in clang"
+  ]
+ ],
+ "xbox_texture_cache_update.obj": [
+  [
+   "?texture_cache_update_frame@@YIXXZ",
+   "code, external in clang"
+  ]
+ ]
+}

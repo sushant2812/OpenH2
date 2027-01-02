@@ -976,6 +976,16 @@ static void trace_pools(FILE *out, int tick)
 	int from = h2n_env_tick("H2N_REPLAY_POOLDUMP_FROM", 0), to = h2n_env_tick("H2N_REPLAY_POOLDUMP_TO", 1 << 30);
 	DWORD base = *(volatile DWORD *)(0x4e3b60u + 0x2520), size = *(volatile DWORD *)(0x4e3b60u + 0x2524), at;
 	if (base < 0x10000u || !size || size > 0x4000000u) return;
+	{
+		static int checked;
+		if (!checked)
+		{
+			const unsigned char *m = (const unsigned char *)GetModuleHandleA(NULL);
+			DWORD end = (DWORD)(ULONG_PTR)m + *(const DWORD *)(m + *(const LONG *)(m + 0x3c) + 0x50);     /* + SizeOfImage */
+			checked = 1;
+			if (end > 0x2000000u) h2n_log("       trace: this image ends at %08lx, past the masked range (to 02000000): addresses of ours above it count as values\n", (unsigned long)end);
+		}
+	}
 	fprintf(out, "  pools");
 	for (at = base + 0x2c; at + 4 <= base + size; at += 4)
 	{
@@ -994,6 +1004,10 @@ static void trace_pools(FILE *out, int tick)
 		       index): unknown02 is the pathfinder's stack padding, which holds what the resource cache's allocator
 		       (physical_memory_allocator_reserve, its least-recently-used candidates) left there, and that follows the frames drawn */
 			int actor = each == 0x888 && !strcmp(name, "actor");
+			/* the effect's owner (s_effect_owner at +0x4c: long, long, short) is copied in whole from the caller's
+			   parameters, and the short's padding (+0x56) holds the caller's stack leftovers (seen: 02bf against 02df, with
+			   the state and every other word the same) - it parts builds whose code is laid out otherwise */
+			int effect = each == 0x190 && !strcmp(name, "effect");
 			/* the antennas (flexible_chain.cpp) are stepped by the frame update (game_loop_frame_update ->
 			   antennas_chains_advance_all(frame seconds)) and caught up when drawn, and nothing but their own drawing reads
 			   them: only the header is hashed (salt, fixed, tag, object), not the frame-counted idle_ticks (+6), the
@@ -1026,9 +1040,34 @@ static void trace_pools(FILE *out, int tick)
 			for (k = 0; !loops && k + 4 <= bytes; k += 4)
 			{
 				DWORD w = *(const DWORD *)(ULONG_PTR)(data + k), o = k % each;
+				/* an address in our own image past the retail range (a function pointer, a vtable, a string, a static of
+				   ours): it moves whenever the code is laid out otherwise (another build), so it counts as one value.
+				   The range is fixed, not this image's size: a value that is no address (two shorts, 0x018d0000) has to
+				   count the same in every build. Every build's image ends below 0x2000000 (checked above); the game's
+				   own memory is at 0x80000000. (Applied after the actor's padding rules below: a leftover high short of
+				   0x0059..0x01ff would make the word "an address" first, and they would not see its NONE low short.) */
+				/* (and the actor's path node positions, s_path_node_position: point3f, short output_index and a padding
+				   short that holds the same kind of stack leftovers (seen: 02bf/02c3/02c6 above 0xffff) - they part builds
+				   whose code is laid out otherwise, with the state and every other word the same: the behavior slot's
+				   destination (+0x144), +0x468, +0x490, the move command's (+0x4b8), +0x4ec, +0x510, path_start (+0x528),
+				   path[0..3] (+0x548, 0x1c apart) and +0x638 - each one's +0xc word) */
+				if (actor && (o == 0x144 || o == 0x474 || o == 0x49c || o == 0x4c4 || o == 0x4f8 || o == 0x51c || o == 0x534 ||
+				              o == 0x554 || o == 0x570 || o == 0x58c || o == 0x5a8 || o == 0x644 ||
+				              o == 0x5b8 || o == 0x5c0 || o == 0x5c8 ||
+				              /* the path points' +0x18 short and its padding (seen: 433a04a6 against 000004a6) - the
+				                 points are records of 0x1c from +0x53c (actor_path_maneuvers.cpp: entry = actor + 0x53c +
+				                 path_index * 0x1c, its short at +8 the surface index, its node at +0xc = +0x548), so this is
+				                 each point's surface index and +0x544 is point 0's (seen: 02bf0379 against 00000379, 04b
+				                 tick 4589, with the state and every other word the same) */
+				              o == 0x544 || o == 0x560 || o == 0x57c || o == 0x598 || o == 0x5b4)) w &= 0xffffu;
+				/* (more such shorts than the views name - the path points' +0x18 too: in the actor a word whose low short is
+				   NONE counts without its high short, the padding or short beside it; the check only loses ffffffff against
+				   0000ffff there) */
+				if (actor && (w & 0xffffu) == 0xffffu) w = 0xffffu;
+				if (effect && o == 0x54) w &= 0xffffu;
+				if (w >= 0x596000u && w < 0x2000000u) w = 0x1a6e1a6eu;
 				if (antenna && o >= 0x10) continue;
 				if (antenna && o == 4) w &= 0xffffu;
-				if (actor && (o == 0x5b8 || o == 0x5c0 || o == 0x5c8)) w &= 0xffffu;
 				hash ^= w; hash *= 16777619u;
 			}
 		}
@@ -1920,7 +1959,7 @@ static void seek_hook(void)
 	if (g_rec != 2 || !g_ts_n || done) return;
 	done = 1;
 	seek_init();
-	if (!call_redirect((BYTE *)game_draw_and_present, 0x60, game_draw_views, (void *)seek_draw_views)) h2n_log("replay: seek: WARNING: render_draw_game_views's call not found in render_draw_and_present_frame: the views are drawn while seeking\n");
+	if (!call_redirect((BYTE *)game_draw_and_present, 0x100, game_draw_views,     /* (clang puts the call at +0x85) */ (void *)seek_draw_views)) h2n_log("replay: seek: WARNING: render_draw_game_views's call not found in render_draw_and_present_frame: the views are drawn while seeking\n");
 }
 static void seek_forward(int tick, int to)
 {

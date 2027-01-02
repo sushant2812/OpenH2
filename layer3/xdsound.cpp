@@ -143,7 +143,88 @@ struct ds_buffer
 };
 
 struct ds_packet { XMEDIAPACKET p; bool used; };
+#ifdef H2C_PORT_HEADERS
+/* Upstream's port headers have the game call a stream's and a WMA decoder's methods as plain C++ virtual methods (this
+   in ecx), at the XDK's slots; the XDK's (dsound.lib's objects, the XBE's own decoder) are COM methods (this on the
+   stack). So the game is given a face with the port's table in front of each such object, each slot passing the call
+   on to the object behind it. */
+struct stream_face : IDirectSoundStream
+{
+	port_layer_xmo *inner;
+	void port_slot0() { inner->AddRef(); }
+	void Release() { inner->Release(); }                  /* (a stream's face is part of the stream: it goes with it) */
+	void port_slot2() { }                                 /* (GetInfo: the game makes no such call) */
+	HRESULT GetStatus(DWORD *status) { return inner->GetStatus(status); }
+	HRESULT Process(struct port_xmediapacket *input, struct port_xmediapacket *output) { return inner->Process((LPCXMEDIAPACKET)input, (LPCXMEDIAPACKET)output); }
+	void Discontinuity() { inner->Discontinuity(); }
+	void Flush() { inner->Flush(); }
+};
+struct decoder_face : XMediaObject
+{
+	port_layer_xmo *inner;
+	void port_slot0() { inner->AddRef(); }
+	void Release() { if (!inner->Release()) h2n_free(this); }
+	void port_slot2() { }
+	void port_slot3() { }
+	HRESULT Process(struct port_xmediapacket *input, struct port_xmediapacket *output) { return inner->Process((LPCXMEDIAPACKET)input, (LPCXMEDIAPACKET)output); }
+};
+/* Retail's own code calls these too, the XDK's way (this on the stack). Some game functions still run from the XBE
+   (the routes: sound_playbacks_assign_voices, 0x1282d0, reaches retail's sound_stream_flush, 0x2ae4b0, which asks a
+   stream for its status), and the XBE's code is built on the XDK. So each face's table is one of slots that look where
+   the call returns to:
+   - into retail's code (the range reserve.S keeps for it): the call goes on to the object behind the face, put in
+     place of this, at the XDK's slot, which takes off the stack what retail put there (as in the SDK build, where
+     retail is handed that object itself);
+   - from anywhere else it is the port's call: on to the face's own method.
+   (The port-built game files call these slots only with a call, never a tail jump, so the return address is the
+   caller's: checked 2026-12-31. The decoder's slots 5 and 6, which the port's table lacks, take retail's calls only.) */
+extern "C" {
+void *h2n_stream_face_methods, *h2n_decoder_face_methods;   /* the faces' own (C++) tables */
+extern void *h2n_stream_face_slots[7], *h2n_decoder_face_slots[7];
+}
+#define FACE_RETAIL(face, i, off) \
+	"	.p2align 4\n" \
+	"_h2n_" #face "_slot" #i ":\n" \
+	"	movl (%esp), %eax\n" \
+	"	cmpl $_h2n_retail_range, %eax\n" \
+	"	jb 1f\n" \
+	"	cmpl $_h2n_retail_range_end, %eax\n" \
+	"	jae 1f\n" \
+	"	movl 4(%esp), %eax\n"             /* the face retail passed */ \
+	"	movl 4(%eax), %eax\n"             /* its inner */ \
+	"	movl %eax, 4(%esp)\n" \
+	"	movl (%eax), %eax\n" \
+	"	jmpl *" #off "(%eax)\n"
+#define FACE_SLOT(face, i, off) FACE_RETAIL(face, i, off) \
+	"1:	movl _h2n_" #face "_face_methods, %eax\n" \
+	"	jmpl *" #off "(%eax)\n"
+#define FACE_RETAIL_ONLY(face, i, off) FACE_RETAIL(face, i, off) \
+	"1:	ud2\n"
+__asm__(
+	"	.text\n"
+	FACE_SLOT(stream, 0, 0) FACE_SLOT(stream, 1, 4) FACE_SLOT(stream, 2, 8) FACE_SLOT(stream, 3, 12)
+	FACE_SLOT(stream, 4, 16) FACE_SLOT(stream, 5, 20) FACE_SLOT(stream, 6, 24)
+	FACE_SLOT(decoder, 0, 0) FACE_SLOT(decoder, 1, 4) FACE_SLOT(decoder, 2, 8) FACE_SLOT(decoder, 3, 12)
+	FACE_SLOT(decoder, 4, 16) FACE_RETAIL_ONLY(decoder, 5, 20) FACE_RETAIL_ONLY(decoder, 6, 24)
+	"	.section .rdata,\"dr\"\n"
+	"	.p2align 2\n"
+	"	.globl _h2n_stream_face_slots\n"
+	"_h2n_stream_face_slots:\n"
+	"	.long _h2n_stream_slot0, _h2n_stream_slot1, _h2n_stream_slot2, _h2n_stream_slot3\n"
+	"	.long _h2n_stream_slot4, _h2n_stream_slot5, _h2n_stream_slot6\n"
+	"	.globl _h2n_decoder_face_slots\n"
+	"_h2n_decoder_face_slots:\n"
+	"	.long _h2n_decoder_slot0, _h2n_decoder_slot1, _h2n_decoder_slot2, _h2n_decoder_slot3\n"
+	"	.long _h2n_decoder_slot4, _h2n_decoder_slot5, _h2n_decoder_slot6\n"
+	"	.text\n");
+/* a face just made: keep its own table, then give it the slots above */
+static void face_slots(void *face, void **methods, void **slots) { *methods = *(void **)face; *(void **)face = slots; }
+#endif
+#ifndef H2C_PORT_HEADERS
 struct ds_stream : IDirectSoundStream
+#else
+struct ds_stream : port_layer_xmo                     /* (the XDK's methods: the game holds the face, at the end) */
+#endif
 {
 	ds_voice v;
 	DWORD most;
@@ -157,10 +238,17 @@ struct ds_stream : IDirectSoundStream
 	STDMETHOD(Process)(LPCXMEDIAPACKET pInputPacket, LPCXMEDIAPACKET pOutputPacket);
 	STDMETHOD(Discontinuity)();
 	STDMETHOD(Flush)();
+#ifdef H2C_PORT_HEADERS
+	stream_face face;
+#endif
 };
 
 static ds_voice *voice_of_buffer(LPDIRECTSOUNDBUFFER b) { ds_voice *v = (ds_voice *)b; return v && v->magic == VOICE_MAGIC ? v : NULL; }
+#ifndef H2C_PORT_HEADERS
 static ds_stream *stream_of(LPDIRECTSOUNDSTREAM s) { ds_stream *p = static_cast<ds_stream *>(s); return p && p->v.magic == VOICE_MAGIC ? p : NULL; }
+#else
+static ds_stream *stream_of(LPDIRECTSOUNDSTREAM s) { ds_stream *p = s ? static_cast<ds_stream *>(((stream_face *)s)->inner) : NULL; return p && p->v.magic == VOICE_MAGIC ? p : NULL; }
+#endif
 
 /* ------------------------------------------------------------------ settings pushed to the processor */
 static void push_mixbins(ds_voice *v)
@@ -178,7 +266,11 @@ static void push_filter(ds_voice *v)
 	DWORD mode = v->filter.dwMode & 3, c2 = v->filter.adwCoefficients[2], c3 = v->filter.adwCoefficients[3];
 	if (v->is3d && g_retail3d)
 	{
+#ifndef H2C_PORT_HEADERS
 		if (!mode) mode = DSFILTER_MODE_MULTI;
+#else
+		if (!mode) mode = 3;                       /* (the console's multifunction mode: see voice_set_filter) */
+#endif
 		c2 = (DWORD)v->direct_hf & 0xffff; c3 = (DWORD)v->room_hf & 0xffff;
 	}
 	apu_voice_set_filter(v->apu, (int)mode, (int)(v->filter.dwQCoefficient & 7), v->filter.adwCoefficients[0], v->filter.adwCoefficients[1], c2, c3);
@@ -386,19 +478,26 @@ static HRESULT set_i3dl2_reverb(DWORD effect, const DSI3DL2LISTENER *listener)
 	apu_gp_unlock();
 	return DS_OK;
 }
-static void raw_iir2(FLOAT frequency, FLOAT q, FLOAT gain, DWORD *words)
+/* The retail routine takes the words in esi and pops its three arguments. A naked thunk, so that the call is an
+   ordinary stdcall one to the compiler: clang does not count a call inside an __asm block as writing eax, ecx and
+   edx, and kept a value in eax across it (CL.Exe assumed the call wrote every register). */
+__declspec(naked) static void __stdcall call_raw_iir2(DWORD fn, DWORD *words, FLOAT frequency, FLOAT q, FLOAT gain)
 {
-	DWORD fn = RETAIL_RAW_IIR2;
 	__asm
 	{
 		push esi
-		mov esi, words
-		push gain
-		push q
-		push frequency
-		call fn
+		mov esi, [esp + 12]          /* words */
+		push dword ptr [esp + 24]    /* gain */
+		push dword ptr [esp + 24]    /* q */
+		push dword ptr [esp + 24]    /* frequency */
+		call dword ptr [esp + 20]    /* fn */
 		pop esi
+		ret 20
 	}
+}
+static void raw_iir2(FLOAT frequency, FLOAT q, FLOAT gain, DWORD *words)
+{
+	call_raw_iir2(RETAIL_RAW_IIR2, words, frequency, q, gain);
 }
 
 static bool load_image(const BYTE *image, DWORD image_size)
@@ -756,6 +855,13 @@ static HRESULT voice_set_mixbin_volumes(ds_voice *v, LPCDSMIXBINS mixbins)
 static HRESULT voice_set_filter(ds_voice *v, LPCDSFILTERDESC filter)
 {
 	if (filter) v->filter = *filter;
+#ifdef H2C_PORT_HEADERS
+	/* upstream's headers give the multifunction and parametric modes each other's numbers (2 and 3); the console's -
+	   what the game's own build passes and the processor takes - are 3 and 2 */
+	static_assert(DSFILTER_MODE_MULTI == 2 && DSFILTER_MODE_PARAMEQ == 3, "upstream's filter mode numbers changed: see here");
+	if (filter && (filter->dwMode == DSFILTER_MODE_MULTI || filter->dwMode == DSFILTER_MODE_PARAMEQ))
+		v->filter.dwMode = filter->dwMode == DSFILTER_MODE_MULTI ? 3 : 2;
+#endif
 	push_filter(v);
 	return DS_OK;
 }
@@ -815,7 +921,11 @@ STDAPI IDirectSound_CreateSoundStream(LPDIRECTSOUND pDirectSound, LPCDSSTREAMDES
 	if (s->most > 64) s->most = 64;
 	s->callback = pdssd ? pdssd->lpfnCallback : NULL; s->context = pdssd ? pdssd->lpvContext : NULL;
 	g_stream_count++;
+#ifndef H2C_PORT_HEADERS
 	*ppStream = s;
+#else
+	s->face.inner = s; face_slots(&s->face, &h2n_stream_face_methods, h2n_stream_face_slots); *ppStream = &s->face;
+#endif
 	return DS_OK;
 }
 ULONG STDMETHODCALLTYPE ds_stream::Release()
@@ -1016,7 +1126,11 @@ STDAPI XAudioSetEffectData(DWORD dwEffectIndex, LPCDSFX_HIGH_LEVEL_EFFECT_DESCRI
 typedef HRESULT (__stdcall *fn_wma_create)(LPFNWMAXMODATACALLBACK, LPVOID, DWORD, LPWAVEFORMATEX, LPXMEDIAOBJECT *);
 static unsigned g_wma_decoders;
 /* the silent stand-in: reads its input through the game's callback, at the rate the sound would have taken it */
+#ifndef H2C_PORT_HEADERS
 struct null_wma : XMediaObject
+#else
+struct null_wma : port_layer_xmo
+#endif
 {
 	LONG references;
 	LPFNWMAXMODATACALLBACK callback; LPVOID context;
@@ -1076,6 +1190,15 @@ STDAPI WmaCreateInMemoryDecoder(LPFNWMAXMODATACALLBACK pfnCallback, LPVOID pvCon
 	bool retail = h2n_retail_code_loaded() && !(mode && !strcmp(mode, "off"));
 	if (retail) hr = ((fn_wma_create)RETAIL_WMA_CREATE)(pfnCallback, pvContext, dwYieldRate, pwfxCompressed, ppMediaObject);
 	else hr = silent_wma_decoder(pfnCallback, pvContext, dwYieldRate, pwfxCompressed, ppMediaObject);
+#ifdef H2C_PORT_HEADERS
+	if (SUCCEEDED(hr) && ppMediaObject && *ppMediaObject)     /* (the game is given a face: see stream_face) */
+	{
+		decoder_face *f = new (h2n_calloc(sizeof(decoder_face))) decoder_face;
+		f->inner = *ppMediaObject;
+		face_slots(f, &h2n_decoder_face_methods, h2n_decoder_face_slots);
+		*(XMediaObject **)ppMediaObject = f;
+	}
+#endif
 	if (g_wma_decoders++ < 4)
 		h2n_log("[%4u] WmaCreateInMemoryDecoder: %s decoder, %08lx%s; format %04x, %u channels, %lu Hz, %lu bytes/s\n", h2n_next_sequence(),
 			retail ? "the XBE's own" : "a silent", (unsigned long)hr, g_wma_decoders == 4 ? " (no more of these are logged)" : "",

@@ -1,0 +1,119 @@
+"""bisect15: the clang objects of list6 that are new since clang08 (the plan files rewrite.py now takes) and part the
+01b film from the run with only clang08's files. The 941 known-good files are always in the link.
+Each test: link with a subset of the 966 clang objects (bs_link.sh), replay 01b to tick STOP twice (determinism.py),
+compare state and pools with bar07's kept trace. Group test first, then halve the groups that part.
+Log: bisect.log; results (resumable): bisect.json."""
+import json, os, re, subprocess, sys, time, collections
+S = r'G:\RecompProjects\Halo-2-Classic\tools\clang'
+SW = '/mnt/g/RecompProjects/Halo-2-Classic/tools/clang'
+H = r'G:\RecompProjects\Halo-2-Classic'
+KEPT = H + r'\launcher\autotest\determinism\kept'
+REF = KEPT + r'\01b_spacestation_easy_20261226-051803_1_fast\trace.txt'     # bar07
+STOP = int(os.environ.get('BS_STOP', '500'))
+sys.path.insert(0, H + r'\scripts'); import determinism as d
+ref = d.load_trace(S + r'\bisect15_reference_trace.txt', upto=STOP) if os.path.exists(S + r'\bisect15_reference_trace.txt') else None   # (a resumed search: the base run's kept trace)  # the no-clang run's own trace (set after it): with the same layer as every test
+RES = S + r'\bisect15_%d.json' % STOP
+results = json.load(open(RES)) if os.path.exists(RES) else {}
+
+def log(*a):
+    line = time.strftime('%H:%M:%S ') + ' '.join(str(x) for x in a)
+    print(line, flush=True)
+    open(S + r'\bisect15.log', 'a').write(line + '\n')
+
+def user_game():
+    out = subprocess.run(['tasklist'], capture_output=True, text=True).stdout.lower()
+    return [l.split()[0] for l in out.splitlines() if l.startswith(('h2c', 'halo', 'h2classic'))]
+
+def compare(path):
+    a = d.load_trace(path, upto=STOP)
+    if not a: return 'no trace'
+    if max(a) < min(STOP, max(ref)) - 5: return 'stopped at tick %d (crash or hang)' % max(a)   # a run that ends early is not clean
+    for t in sorted(set(a) & set(ref)):
+        x, y = a[t], ref[t]
+        what = ['pool ' + k for k in sorted(set(x['pools']) | set(y['pools'])) if x['pools'].get(k) != y['pools'].get(k)]
+        if x['state'] != y['state']: what.insert(0, 'state')
+        if what: return 'tick %d: %s' % (t, ', '.join(what[:6]))
+    return None
+
+def test(objs, label):
+    key = ','.join(sorted(objs))
+    if key in results: return results[key]
+    if os.path.exists(S + r'\bisect15.stop'):
+        log('bisect15.stop found: stopping between tests'); sys.exit(3)
+    while user_game():
+        log('a game is running (%s): stopping the search' % user_game()); sys.exit(2)
+    open(S + r'\bs6_list.txt', 'w', newline='\n').write('\n'.join(sorted(set(objs) | BASE)) + '\n')
+    r = subprocess.run(['wsl', 'sh', SW + '/mix13_link.sh', SW + '/bs6_list.txt', 'clangbs6'], capture_output=True, text=True)
+    if 'linked' not in r.stdout:
+        log('LINK FAILED', label, r.stdout[-800:], r.stderr[-400:]); sys.exit(1)
+    r = subprocess.run([sys.executable, r'G:\RecompProjects\h2c-build\gamelock.py', sys.executable, 'scripts/determinism.py',
+                        '01b_spacestation_easy', '--exe', 'H2C_clangbs6_test.exe', '--conditions', 'fast,fast', '--stop', str(STOP), '--parallel'],
+                       cwd=H, capture_output=True, text=True)
+    run1 = H + r'\launcher\autotest\determinism\01b_spacestation_easy\1_fast'
+    if not re.search(r'1_fast\s+\d+ ticks', r.stdout) or not os.path.exists(run1 + r'\trace.txt'):
+        log('NO RUN', label, r.stdout[-1500:]); sys.exit(1)
+    same = re.search(r'2_fast against 1_fast: identical', r.stdout) is not None
+    global ref
+    if ref is None:
+        ref = d.load_trace(run1 + r'\trace.txt', upto=STOP)
+        import shutil; shutil.copy(run1 + r'\trace.txt', S + r'\bisect15_reference_trace.txt')
+    diff = compare(run1 + r'\trace.txt')
+    res = {'clean': diff is None, 'diff': diff, 'n': len(objs), 'self_same': same}
+    results[key] = res; json.dump(results, open(RES, 'w'))
+    log('%-28s n=%-4d %s%s' % (label, len(objs), 'CLEAN' if diff is None else 'PARTS ' + diff, '' if same else '  (runs differ!)'))
+    return res
+
+def find(objs, label):
+    """the objects of OBJS that part the state on their own (or in pairs that halving keeps together)"""
+    r = test(objs, label)
+    if r['clean']: return []
+    if len(objs) == 1:
+        log('  CULPRIT', objs[0], r['diff']); return list(objs)
+    h = len(objs) // 2
+    return find(objs[:h], label + 'a') + find(objs[h:], label + 'b')
+
+L6 = [l.strip() for l in open(S + r'\list25b.txt') if l.strip()]
+BASE = set(l.strip() for l in open(S + r'\lists\list24.txt') if l.strip()) & set(L6)
+all_objs = [o for o in L6 if o not in BASE]
+SKIP = set(os.environ.get('BS_SKIP', '').split(',')) - {''}     # culprits already found: stay vc71
+all_objs = [o for o in all_objs if o not in SKIP]
+GROUPS = [('particle', ('particle',)), ('effect', ('effect', 'contrail', 'decal', 'light', 'lens', 'weather', 'liquid')),
+          ('havok', ('havok', 'physics', 'lane_', 'collision', 'contact', 'body_', 'constraint')),
+          ('ai', ('ai_', 'actor', 'squad', 'clump', 'path', 'cs_', 'command_', 'vocalization', 'prop', 'firing', 'swarm', 'flock')),
+          ('object', ('object', 'unit', 'biped', 'vehicle', 'weapon', 'projectile', 'device', 'item', 'equipment', 'damage')),
+          ('anim', ('animation', 'anim')), ('hs', ('hs_', 'script', 'scenario')),
+          ('render', ('render', 'visib', 'visible', 'structure', 'cluster', 'bsp', 'bitmap', 'shader', 'camera', 'director', 'view')),
+          ('sound', ('sound', 'music', 'dialog', 'voice')), ('ui', ('ui_', 'widget', 'window', 'hud', 'screen', 'menu', 'user_interface'))]
+left = list(all_objs); groups = []
+for name, keys in GROUPS:
+    g = [o for o in left if any(k in o for k in keys)]; left = [o for o in left if o not in g]; groups.append((name, g))
+groups.append(('other', left))
+log('start: %d objects; groups %s' % (len(all_objs), [(n, len(g)) for n, g in groups]))
+C13 = []   # (all 117 again: the actor +0x144 mask is new)
+base = test([], 'none (list24 files only)')
+all_objs = [o for o in all_objs if o not in C13]
+groups = [(n, [o for o in g if o not in C13]) for n, g in groups]
+log('round 3 (actor +0x144 masked): %d objects, %d left out' % (len(all_objs), len(C13)))
+acc = []          # files that passed together so far: always in the link from here on
+culprits = []
+def find2(objs, label):
+    """the objects of OBJS that part the state when linked with ACC"""
+    r = test(acc + objs, label)
+    if r['clean']: return []
+    if len(objs) == 1:
+        log('  CULPRIT', objs[0], r['diff']); return list(objs)
+    h = len(objs) // 2
+    a = find2(objs[:h], label + 'a')
+    return a + find2([o for o in objs[h:]], label + 'b')
+for name, g in groups:
+    if not g: continue
+    bad = find2(g, name)
+    culprits += bad
+    acc += [o for o in g if o not in bad]
+    if bad:
+        r = test(list(acc), name + ' accepted')
+        if not r['clean']: log('  accepted set parts after', name, '- the halving missed a pair'); sys.exit(4)
+log('culprits found:', len(culprits), culprits)
+final = test(acc, 'all accepted')
+log('all accepted:', 'CLEAN' if final['clean'] else 'still parts: ' + final['diff'])
+json.dump({'culprits': culprits, 'accepted': acc, 'rest_clean': final['clean']}, open(S + r'\bisect15_result_%d.json' % STOP, 'w'))

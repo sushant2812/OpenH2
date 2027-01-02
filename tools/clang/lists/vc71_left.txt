@@ -1,0 +1,96 @@
+# The game files left on vc71's prebuilt objects when clang was called done (2026-12-31): lists/sources15.txt minus
+# lists/list47.txt (90) = the 89 list46b left out, plus unit_object_type.
+# Every one compiles with clang on the port headers (objects in /home/claude/clangport4, clangport5, ... by kind).
+# They are out because clang's build of them changes the game against the all-vc71 build (first differing trace tick
+# and pool, in 01b unless another recording is named), or crashes.
+# Columns: object, compile kind (sources15), why.  † = in list46 (dropped only for list46b).
+actor_aim_and_gaze.obj              old        AI float maths, actors (2026-12-26 search) †
+actor_behavior.obj                  newchoice  vocalization_records 2238
+actor_behavior_combat.obj           newchoice  crashed at tick 2053
+actor_behavior_cover_triggers.obj   newchoice  crashed at tick 2463 (in vc71 code)
+actor_behavior_hold_position.obj    old        actors 839-2406 †
+actor_behavior_inspect.obj          old        actors 839-2406 †
+actor_behavior_rally.obj            oldchoice  actors 839-2406; once hung a replay †
+actor_behavior_take_cover.obj       new        dynamic_firing_points 1550
+actor_behavior_track_target.obj     old        actors 839-2406 †
+actor_behavior_vehicle_enter.obj    new        joint_state 1321 (06b)
+actor_flight_turning.obj            old        actor 6870 (03b) †
+actor_lifecycle.obj                 new        hs_thread 2057 (03b)
+actor_movement.obj                  new        vocalization_records 2782
+actor_movement_goals.obj            old        AI float maths, actors (2026-12-26) †
+actor_path_maneuvers.obj            new        actor 2030 (03b)
+actor_path_planning.obj             old        actor pool (2026-12-29) †
+actor_props.obj                     new        tracking 1632 (06b)
+actor_threat_assessment.obj         new        actor 1525
+actor_vehicle_turns.obj             new        actor 1782 (06b)
+ai_visibility_probes.obj            old        AI float maths, actors (2026-12-26) †
+aim_assist_and_behavior_choice.obj  newchoice  actors 839-2406
+animation_blend_counter.obj         new        changes the game (2026-12-26 search)
+avoidance_search.obj                new        AI float maths (2026-12-26)
+breakable_surface_effects.obj       new        particles 992
+camera_effects.obj                  new        lights 2857
+collision_bsp_queries.obj           new        vocalization_records 1868 (08a)
+collision_cluster_trace.obj         old        actors from 839 (2026-12-27) †
+collision_instance_marker.obj       old        actors 2021 †
+command_scripts.obj                 new        hs_thread 2042 (03b)
+damage.obj                          newgb      effect 1883 (maybe a pre-mask artefact: recheck)
+dynamic_firing_points.obj           new        dynamic_firing_points 1550
+dynamic_lights.obj                  new        lights 6099 (03b)
+effect_instances.obj                new        decals 1835
+firing_position_scoring.obj         new        actors 4802
+firing_position_search.obj          new        AI float maths (2026-12-26)
+firing_position_selection.obj       new        AI float maths (2026-12-26)
+first_person_users.obj              new        particle_emitter 1778
+flexible_surface.obj                new        cloth 1625 (08a)
+fullscreen_passes.obj               old        lights 184 (render pools only)
+game_loop.obj                       new        vocalization_records 365 / 2238
+game_time_and_random.obj            new        effects 1680
+havok_component_closest_point.obj   old        crash or hang at 1206 (08a)
+havok_component_collision_damage.obj old       actor 1096 (04b) †
+havok_components.obj                newgb      state 1519
+havok_iterative_constraint_solver.obj new      state 181
+havok_mass_and_inertia.obj          new        state 4084 (03b)
+havok_rotation_from_quaternion.obj  old        state 176
+havok_solver_rows.obj               old        effect 5
+havok_surface_tree_raycast.obj      old        crash or hang at 1119 (06b); needs the 16-aligned stack buffer vc71 gave by chance
+havok_swept_pair_queries.obj        old        state 1227 (08a)
+havok_tree_agent.obj                new        state 929 (06b)
+havok_weld_entry_append.obj         old        state 1227 (08a); copies uninitialised stack data (decomp bug)
+hs_scheduler.obj                    old        hs_thread 176
+hs_script_execution.obj             newgb      hs_thread 176
+items.obj                           oldgb      state 1563
+looping_sounds.obj                  new        contrail_point 1023 (08a)
+main_frame_timing.obj               old        effects/particles from tick 0; runs 4x slower
+main_loop_frame.obj                 old        vocalization_records 2238 (likely list46's own-run mismatch) †
+main_run_and_shut_down.obj          old        changes the game (2026-12-26) †
+matrix4x3.obj                       new        lights from tick 0 (06b)
+object_attachment.obj               new        particles 1908
+object_memory_and_update.obj        new        vocalization_records 4257 (03b)
+particle_emitter_update.obj         old        particles †
+particle_location_emission.obj      old        particles, only together with particle_simulation_and_rendering †
+particle_motion_rules.obj           new        particles 1665
+particle_properties.obj             old        particles †
+particle_shader_inputs.obj          old        particles/effects/decals 1851; its own runs differ †
+particle_simulation_and_rendering.obj new      particles, only together with particle_location_emission
+particle_spawn_parameters.obj       new        particles 119
+path.obj                            new        vocalization_records 2238
+polygon2d_geometry.obj              new        AI float maths (2026-12-26)
+projectiles.obj                     newgb      particles 1768
+prop_tracking_and_hazards.obj       new        hs_thread 2042 (03b)
+random_real_between.obj             old        actor 1725 (08a)
+render_device.obj                   old        cached_object_render_states 49 (render pools only)
+render_frame_views.obj              old        lights 3338 (04b) †
+render_light_setup.obj              new        lights 2863
+render_lights_shadows_sky.obj       old        lights 184 (render pools only)
+scenario_flocks.obj                 new        state 828 (04b)
+sound_effect_playback.obj           old        particles 1773 (03b)
+sound_permutations.obj              new        vocalization_records 9496 (08a)
+sound_play_requests.obj             old        particles 1625
+swarm_body_attachment.obj           new        actor 12853 (04b)
+unit_animation_control.obj          new        vocalization_records 365 / 2238
+unit_cameras.obj                    new        particles 2989 (03b)
+unit_object_type.obj                old        effect 2509 (01b), hs_thread 2877 (08a); a picker file, dropped for list47
+vocalization_listeners.obj          old        vocalization_records 4257 (03b) †
+vocalization_requests.obj           old        vocalization_records 365
+vocalization_selection.obj          new        vocalization_records 365
+weapons.obj                         new        effects 3392

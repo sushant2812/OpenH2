@@ -392,6 +392,31 @@ From normal skill up (easy bots do none of this). `H2N_BOTS_VEHICLE_FIGHT` turns
 With none of the vehicles on a map driven (Lockout, Midship, Beaver Creek, Ascension, Colossus, Cyclotron), the bots
 play exactly as bots45.
 
+## Building
+
+- **The layer lists:** the bots' seven files (`bots.c`, `bots_control.c`, `bots_nav.c`, `bots_sense.c`, `bots_fight.c`,
+  `bots_goal.c`, `bots_vehicle.c`) are in the layer lists of `tools/build3.sh`, `tools/clang/build_port.sh` (the
+  build with no SDK) and `tools/clang/build_clangmix4.sh`. A build without them does not link: `main.c`, `interp.c`,
+  `input.c`, `timing.c` and `pcopts.c` call them. `scripts/build_bots.sh` is `h2c-build/build_wt.sh` with them (the
+  SDK build of a worktree).
+- **Another checkout's layer:** `build_port.sh` builds the layer in `LAYER3`, with `PORT_OUT`, `PORT_LAYERBUILD` and
+  `PORT_MAPDIR` for folders of its own (its tools and lists stay the main checkout's `tools/clang`):
+
+      wsl.exe bash -lc 'BUILD_ID=bots48 LAYER3=/mnt/g/RecompProjects/bots-wt/layer3 PORT_OUT=/mnt/g/RecompProjects/h2c-build/out_botsport PORT_LAYERBUILD=/mnt/g/RecompProjects/h2c-build/layerbuild_botsport PORT_MAPDIR=/mnt/g/RecompProjects/bots-wt/tools/clang sh /mnt/g/RecompProjects/bots-wt/tools/clang/build_port.sh list47 bots48'
+
+- **Clang's code:** two game functions the bots called are `__forceinline` in the decompilation, and clang's code
+  keeps no copy of them that the layer can link to (vc71's did): `biped_eye_point` (`bots_sense.c` calls
+  `biped_get_aim_origin`, the game's own wrapper of it, with the same arguments) and `list_item_add` (`pcopts.c` takes
+  the list's record itself). `tools/clang/layer_hooks.py` checks the bots' call searches with the rest (bots join,
+  bots ready, bots kept, bots actions, and the multiplayer film's map): in both builds each finds its call inside the
+  function it patches (the searches patch the first call found).
+- **The clang build plays as the vc71 one** (2027-01-01, `bots48` from `build_port.sh list47` against `bots47`, 4 to 7
+  bots, 3 minutes each): the same deaths and scores in 17 of 18 games - the 6 maps without vehicles, the 6 objective
+  games on Headlong and team games on the 6 vehicle maps. Colossus parts after about tick 4,000; the same layer built on
+  vc71 plays it as `bots47` does, so the difference is clang's code of the game (the kind of late difference accepted
+  for list47's films), not the bots. The Bots item, its page and a game started from it, and PC Options, were checked in
+  the menus as well.
+
 ## Navigation files
 
 - **The tool:** the mesh comes from h2r's tool. `h2.exe bots nav <map> --data <folder>` writes

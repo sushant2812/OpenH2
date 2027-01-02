@@ -632,7 +632,7 @@ static void geometry_wait_install(void)
 	unsigned i;
 	if (done) return;
 	done = 1;
-	for (i = 0; i + 5 <= 0xc0; i++)
+	for (i = 0; i + 5 <= 0x200; i++)     /* (vc71's call is within 0xc0; clang's at +0xc0) */
 	{
 		unsigned char *call = game_geometry_block_on_freed + i;
 		DWORD was;

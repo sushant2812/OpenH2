@@ -1,0 +1,46 @@
+# port_aliases.txt: names an object built on upstream's headers calls where the XDK build calls another name for the
+# same function (CRT labels, Winsock and XHV declared as C++ there, the XDK's A-suffixed calls). One line each:
+# PORT_NAME XDK_NAME. port_cmp.py maps them before comparing; a link without the XDK gives each as
+# /alternatename:PORT_NAME=XDK_NAME (the layer and the vc71 objects define the XDK names).
+_port_qsort _qsort
+_port_fopen _fopen
+__time32 _time
+?bind@@YGHJPBUsockaddr@@H@Z _bind@12
+?connect@@YGHJPBUsockaddr@@H@Z _connect@12
+?getsockopt@@YGHJHHPADPAH@Z _getsockopt@20
+?recv@@YGHJPADHH@Z _recv@16
+?recvfrom@@YGHJPADHHPAUsockaddr@@PAH@Z _recvfrom@24
+?send@@YGHJPBDHH@Z _send@16
+?sendto@@YGHJPBDHHPBUsockaddr@@H@Z _sendto@24
+?setsockopt@@YGHJHHPBDH@Z _setsockopt@20
+?shutdown@@YGHJH@Z _shutdown@8
+?socket@@YGJHHH@Z _socket@12
+?select@@YGHHPAUfd_set@@00PBUtimeval@@@Z _select@20
+?port_fd_isset@@YGHJPAUfd_set@@@Z ___WSAFDIsSet@8
+?htonl@@YGKK@Z _htonl@4
+?htons@@YGGG@Z _htons@4
+?DoWork@XHVEngine@@QAGJXZ _XHVEngine_DoWork@4
+?EnableProcessingMode@XHVEngine@@QAGJPAX@Z _XHVEngine_EnableProcessingMode@8
+?GetLocalTalkerStatus@XHVEngine@@QAGJKPAU_XHV_LOCAL_TALKER_STATUS@@@Z _XHVEngine_GetLocalTalkerStatus@12
+?GetRemoteTalkers@XHVEngine@@QAGJPAKPAU_XUID@@@Z _XHVEngine_GetRemoteTalkers@12
+?IsTalking@XHVEngine@@QAGHU_XUID@@@Z _XHVEngine_IsTalking@16
+?RegisterLocalTalker@XHVEngine@@QAGJK@Z _XHVEngine_RegisterLocalTalker@8
+?RegisterRemoteTalker@XHVEngine@@QAGJU_XUID@@@Z _XHVEngine_RegisterRemoteTalker@16
+?Release@XHVEngine@@QAGKXZ _XHVEngine_Release@4
+?SetCallbackInterface@XHVEngine@@QAGJPAVITitleXHV@@@Z _XHVEngine_SetCallbackInterface@8
+?SetMaxPlaybackStreamsCount@XHVEngine@@QAGJK@Z _XHVEngine_SetMaxPlaybackStreamsCount@8
+?SetMixBinMapping@XHVEngine@@QAGJU_XUID@@KPBX@Z _XHVEngine_SetMixBinMapping@24
+?SetPlaybackPriority@XHVEngine@@QAGJU_XUID@@KK@Z _XHVEngine_SetPlaybackPriority@24
+?SetProcessingMode@XHVEngine@@QAGJKPAX@Z _XHVEngine_SetProcessingMode@12
+?SetVoiceMask@XHVEngine@@QAGJKPBU_XHV_VOICE_MASK@@@Z _XHVEngine_SetVoiceMask@12
+?SubmitIncomingVoicePacket@XHVEngine@@QAGJU_XUID@@PAXK@Z _XHVEngine_SubmitIncomingVoicePacket@24
+?UnregisterLocalTalker@XHVEngine@@QAGJK@Z _XHVEngine_UnregisterLocalTalker@8
+?UnregisterRemoteTalker@XHVEngine@@QAGJU_XUID@@@Z _XHVEngine_UnregisterRemoteTalker@16
+?VoiceMailPlay@XHVEngine@@QAGJKKPBEH@Z _XHVEngine_VoiceMailPlay@20
+?VoiceMailRecord@XHVEngine@@QAGJKKKPAE@Z _XHVEngine_VoiceMailRecord@20
+?VoiceMailStop@XHVEngine@@QAGJK@Z _XHVEngine_VoiceMailStop@8
+_XGetDiskClusterSize@4 _XGetDiskClusterSizeA@4
+_XLoadSection@4 _XLoadSectionA@4
+_XFreeSection@4 _XFreeSectionA@4
+_XLaunchNewImage@8 _XLaunchNewImageA@8
+_D3DTexture_Register@8 _D3DResource_Register@8

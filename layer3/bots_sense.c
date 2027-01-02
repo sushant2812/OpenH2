@@ -46,8 +46,9 @@ int h2n_bots_is_bot_player(const unsigned char *player);
 
 extern unsigned char __attribute__((stdcall)) game_trace_line(long flags, const float *point, const float *vector, long ignore, long ignore2, void *result)
 	__asm__("?collision_trace_line@@YG_NJPBTpoint3f@@PBTvector3f@@JJPAUs_collision_test_result@@@Z");
-extern void __attribute__((fastcall)) game_eye_point(float *out, long biped, short a, const float *b, const float *c, const float *d)
-	__asm__("?biped_eye_point@@YIXPATpoint3f@@JFPBT1@PBTvector3f@@PBM@Z");
+/* biped_get_aim_origin (0xdef60): the game's biped_eye_point, which is __forceinline (clang's code has no copy of its own) */
+extern void __attribute__((stdcall)) game_eye_point(float *out, long biped, short a, const float *b, const float *c, const float *d)
+	__asm__("?biped_get_aim_origin@@YGXPATpoint3f@@JFPBT1@PBTvector3f@@PBM@Z");
 extern void __attribute__((stdcall)) game_capsule(long biped, float *center, float *height, float *radius)
 	__asm__("?biped_get_collision_capsule@@YGXJPATpoint3f@@PAM1@Z");
 
