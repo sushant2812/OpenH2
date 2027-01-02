@@ -167,12 +167,22 @@ enum
 {
 	OPT_DISPLAY, OPT_SIZE, OPT_SCALE, OPT_ASPECT, OPT_FOV, OPT_BARS, OPT_ZOOM, OPT_SUBS, OPT_VSYNC, OPT_LIMIT, OPT_AA, OPT_ANISO, OPT_SHADOW, OPT_DRAW, OPT_LODS, OPT_STREAM, OPT_HUD, OPT_ICONS, OPT_FPS, OPT_FILMS, OPT_TIMELINE, OPT_INTRO,
 	OPT_VERSION,
-	OPT_COUNT                               /* twenty-two: the variant category screen's list shows twelve rows and scrolls */
+	OPT_BOTS, OPT_BOTSKILL,                 /* (bots) not PC Options' rows: the Bots page's (a split screen custom game's) */
+	OPT_COUNT                               /* PC Options' twenty-two (OPT_BOTS): the variant category screen's list shows twelve rows and scrolls */
 };
 #define SCALE_MOST 20
 static const char *const k_names[OPT_COUNT] = {
 	"Display Mode", "Resolution", "Render Resolution", "Aspect Ratio", "Field of View", "Cinematic Bars", "Cutscene Zoom", "Subtitle Size", "VSync", "Frame Limit", "Anti-Aliasing",
-	"Anisotropic Filtering", "Shadow Map Size", "Draw Distance", "Increased LODs", "Texture Streaming", "Hi-Res HUD", "Button Icons", "FPS Counter", "Recent Films", "Theatre Timeline", "Skip Intro", "Game Version" };
+	"Anisotropic Filtering", "Shadow Map Size", "Draw Distance", "Increased LODs", "Texture Streaming", "Hi-Res HUD", "Button Icons", "FPS Counter", "Recent Films", "Theatre Timeline", "Skip Intro", "Game Version",
+	"Number of Bots", "Bot Skill" };
+/* (bots) the Bots page: bots=0..15 and bots_skill= in settings.ini (main.c: H2N_BOTS, H2N_BOTS_SKILL at start); chosen
+   there, bots.c and bots_sense.c take them for the next game */
+#define BOTS_CHOICES 16
+static const char *const k_bot_skill[4] = { "easy", "normal", "heroic", "legendary" }, *const k_bot_skill_names[4] = { "Easy", "Normal", "Heroic", "Legendary" };
+int __cdecl h2n_bots_wanted(void);                  /* bots.c: -1 when bots cannot be had */
+void __cdecl h2n_bots_set_wanted(int n);
+int bots_sense_skill(void);                         /* bots_sense.c */
+void bots_sense_set_skill(int s);
 static const char *const k_icons[3] = { "auto", "xbox", "playstation" }, *const k_icons_names[3] = { "Automatic", "Xbox", "PlayStation" };
 static const char *const k_display[3] = { "fullscreen", "borderless", "windowed" }, *const k_display_names[3] = { "Full Screen", "Borderless", "Windowed" };
 static const char *const k_aspect[4] = { "4:3", "16:9", "21:9", "32:9" };
@@ -225,7 +235,7 @@ static int h2n_pc_count(void)
 	ini_load();
 	borderless = pick_of(ini_get("display_mode", "borderless"), k_display, 3, 1) == 1;
 	g_row_count = 0;
-	for (int o = 0; o < OPT_COUNT; o++) if (!(o == OPT_SIZE && borderless)) g_rows[g_row_count++] = o;
+	for (int o = 0; o < OPT_BOTS; o++) if (!(o == OPT_SIZE && borderless)) g_rows[g_row_count++] = o;
 	return g_row_count;
 }
 
@@ -249,6 +259,8 @@ static int h2n_pc_value_count(int option)
 	case OPT_ANISO: return 5;
 	case OPT_DRAW: return 4;
 	case OPT_BARS: case OPT_VSYNC: case OPT_LODS: case OPT_STREAM: case OPT_HUD: case OPT_FPS: case OPT_FILMS: case OPT_TIMELINE: case OPT_INTRO: return 2;
+	case OPT_BOTS: return BOTS_CHOICES;
+	case OPT_BOTSKILL: return 4;
 	}
 	return 0;
 }
@@ -303,6 +315,8 @@ static int h2n_pc_current(int option)
 	case OPT_TIMELINE: return atoi(ini_get("theatre_timeline", "1")) ? 1 : 0;
 	case OPT_INTRO: return atoi(ini_get("skip_intro", "0")) ? 1 : 0;
 	case OPT_VERSION: return !strcmp(ini_get("game_version", "1.0"), "1.5") ? 1 : 0;
+	case OPT_BOTS: { int n = h2n_bots_wanted(); return n < 0 ? 0 : n >= BOTS_CHOICES ? BOTS_CHOICES - 1 : n; }   /* (what the next game takes) */
+	case OPT_BOTSKILL: return bots_sense_skill();
 	}
 	return 0;
 }
@@ -346,6 +360,8 @@ static void h2n_pc_value_name(int option, int value, wchar16 *out)
 		else snprintf(text, sizeof(text), "%d", FOV_LEAST + (value - 1) * FOV_STEP);
 		s = text; break;
 	case OPT_BARS: case OPT_VSYNC: case OPT_LODS: case OPT_HUD: case OPT_FPS: case OPT_FILMS: case OPT_TIMELINE: case OPT_INTRO: s = k_off_on[value ? 1 : 0]; break;
+	case OPT_BOTS: if (value == 0) s = "None"; else { snprintf(text, sizeof(text), value == 1 ? "%d Bot" : "%d Bots", value); s = text; } break;
+	case OPT_BOTSKILL: if (value < 4) s = k_bot_skill_names[value]; break;
 	}
 	to_wide(s, out);
 }
@@ -379,6 +395,8 @@ static void h2n_pc_description(int option, wchar16 *out)
 	case OPT_TIMELINE: s = "The bar along the bottom while a film plays: shown while paused, seeking, or just after a control is used. Start or H turns it on or off during a film."; break;
 	case OPT_INTRO: s = "Starts at the menu without the intro video. Taken the next time the game starts."; break;
 	case OPT_VERSION: s = "The game's version: 1.0 or the 1.5 title update. Taken the next time the game starts."; break;
+	case OPT_BOTS: s = "How many computer players join the game as well as you. They fight, play the objective and drive, knowing only what a player could."; break;
+	case OPT_BOTSKILL: s = "How far the bots see, how fast they react, turn and aim, and what they try. Easy bots do not crew, dodge or board vehicles."; break;
 	}
 	to_wide(s, out);
 }
@@ -424,8 +442,10 @@ static void h2n_pc_choose(int option, int value)
 	case OPT_TIMELINE: ini_set("theatre_timeline", value ? "1" : "0"); break;
 	case OPT_INTRO: ini_set("skip_intro", value ? "1" : "0"); break;
 	case OPT_VERSION: ini_set("game_version", k_version[value]); break;
+	case OPT_BOTS: snprintf(text, sizeof(text), "%d", value); ini_set("bots", text); h2n_bots_set_wanted(value); break;
+	case OPT_BOTSKILL: ini_set("bots_skill", k_bot_skill[value]); bots_sense_set_skill(value); break;
 	}
-	h2n_log("PC Options: %s set to value %d\n", k_names[option], value);
+	h2n_log("%s: %s set to value %d\n", option >= OPT_BOTS ? "Bots" : "PC Options", k_names[option], value);
 	if (ini_save()) ini_signal();
 }
 
@@ -444,6 +464,7 @@ static void h2n_pc_choose(int option, int value)
 
 #define PC_CATEGORY 0x50434f50                  /* c_list_45d078::value688 of the PC Options screen: no category has it */
 #define TH_CATEGORY 0x54484541                  /* the Theatre screen's (recent films) */
+#define BOTS_CATEGORY 0x424f5453                /* (bots) the Bots page's, a split screen custom game's ('BOTS') */
 #define PC_SETTING 0x50430000                   /* c_variant_parameter_setting_list::setting_index: this plus the option */
 #define IS_PC_SETTING(index) ((unsigned long)((index) - PC_SETTING) < 0x100u)
 
@@ -828,7 +849,21 @@ const char *__cdecl h2n_mission_name(const char *map)
 	for (unsigned k = 0; map && k < sizeof(k_missions) / sizeof(k_missions[0]); k++) if (!_stricmp(map, k_missions[k][0])) return k_missions[k][1];
 	return NULL;
 }
-/* a film's row from its file name (yyyy-mm-dd_hh-mm-ss_map_difficulty.rec): the mission; its difficulty and when */
+static const char *const k_mp_maps[][2] = {
+	{ "ascension", "Ascension" }, { "beavercreek", "Beaver Creek" }, { "burial_mounds", "Burial Mounds" }, { "coagulation", "Coagulation" },
+	{ "colossus", "Colossus" }, { "cyclotron", "Ivory Tower" }, { "foundation", "Foundation" }, { "headlong", "Headlong" },
+	{ "lockout", "Lockout" }, { "midship", "Midship" }, { "waterworks", "Waterworks" }, { "zanzibar", "Zanzibar" },
+	{ "containment", "Containment" }, { "deltatap", "Sanctuary" }, { "turf", "Turf" }, { "warlock", "Warlock" },
+	{ "backwash", "Backwash" }, { "elongation", "Elongation" }, { "gemini", "Gemini" }, { "dune", "Relic" }, { "triplicate", "Terminal" },
+};
+/* (input.c, a multiplayer film) a multiplayer map's name by its scenario's file name (cyclotron: Ivory Tower), or NULL */
+const char *__cdecl h2n_mp_map_name(const char *map)
+{
+	for (unsigned k = 0; map && k < sizeof(k_mp_maps) / sizeof(k_mp_maps[0]); k++) if (!_stricmp(map, k_mp_maps[k][0])) return k_mp_maps[k][1];
+	return NULL;
+}
+/* a film's row from its file name (yyyy-mm-dd_hh-mm-ss_map_difficulty.rec, a multiplayer film's yyyy-mm-dd_hh-mm-ss_map_variant.rec
+   with '-' for the variant's spaces): the mission or the map; its difficulty or variant, and when */
 static void th_film_texts(int i, wchar16 *name, wchar16 *value)
 {
 	const char *file = h2n_theatre_film_name(i), *map, *diff;
@@ -846,6 +881,12 @@ static void th_film_texts(int i, wchar16 *name, wchar16 *value)
 	snprintf(left, sizeof(left), "%s", map);
 	for (unsigned k = 0; k < sizeof(k_missions) / sizeof(k_missions[0]); k++)
 		if (!_stricmp(map, k_missions[k][0])) { snprintf(left, sizeof(left), "%s", k_missions[k][1]); break; }
+	if (h2n_mp_map_name(map))
+	{	/* (a multiplayer film) the map's name; the variant's words capitalized */
+		char *c;
+		snprintf(left, sizeof(left), "%s", h2n_mp_map_name(map));
+		for (c = (char *)diff; *c; c++) { if (*c == '-') *c = ' '; else if (c == diff || c[-1] == ' ') *c = (char)toupper((unsigned char)*c); }
+	}
 	if (mo >= 1 && mo <= 12)
 		snprintf(right, sizeof(right), "%c%s %s %d %02d:%02d", diff[0] ? toupper((unsigned char)diff[0]) : ' ', diff[0] ? diff + 1 : "", months[mo - 1], d, h, mi);
 	else snprintf(right, sizeof(right), "%s", diff);
@@ -857,6 +898,12 @@ static void PC_THISCALL pc_category_v17(void *list)
 	{
 		g_th_rows = h2n_theatre_films();
 		build_records(list, "theatre films list", g_th_rows, CATEGORY_HANDLER, (void *)th_category_handle_item);
+		return;
+	}
+	if (AT(list, CATEGORY_ID, long) == BOTS_CATEGORY)
+	{	/* (the Bots page) */
+		static const int rows[2] = { OPT_BOTS, OPT_BOTSKILL };
+		g_record_map = rows; build_records(list, "bots page list", 2, CATEGORY_HANDLER, (void *)pc_category_handle_item); g_record_map = NULL;
 		return;
 	}
 	if (AT(list, CATEGORY_ID, long) != PC_CATEGORY) { g_old_category_v17(list); return; }
@@ -883,7 +930,7 @@ static void PC_THISCALL pc_category_v20(void *list, void *item, long index)
 		set_widget_text(g_find_child(item, 6, 1, 0), value);
 		return;
 	}
-	if (AT(list, CATEGORY_ID, long) != PC_CATEGORY) { g_old_category_v20(list, item, index); return; }
+	if (AT(list, CATEGORY_ID, long) != PC_CATEGORY && AT(list, CATEGORY_ID, long) != BOTS_CATEGORY) { g_old_category_v20(list, item, index); return; }
 	if ((option = item_value(list, item) - 1) < 0) return;
 	if (option == TH_ROW)
 	{
@@ -899,11 +946,13 @@ static void PC_THISCALL pc_category_v20(void *list, void *item, long index)
 }
 
 /* ---- the parameter screen: the option's values ---- */
+static void open_bots_page(void **controller);
 static void PC_THISCALL pc_values_handle_item(void *list, void **controller, long *item)
 {
 	void *record = g_pool_lookup(AT(list, LIST_POOL, void *), *item);
-	(void)controller;
-	if (record && AT(record, 4, long) > 0) h2n_pc_choose(AT(list, VALUES_SETTING, long) - PC_SETTING, AT(record, 4, long) - 1);
+	long option = AT(list, VALUES_SETTING, long) - PC_SETTING;
+	if (record && AT(record, 4, long) > 0) h2n_pc_choose(option, AT(record, 4, long) - 1);
+	if (option == OPT_BOTS || option == OPT_BOTSKILL) open_bots_page(controller);   /* (as the game's own list does for a session's variant) */
 	g_start_animation(g_get_screen(list), 3);    /* the screen closes, as for a variant's value */
 }
 static void PC_THISCALL pc_values_v17(void *list)
@@ -936,6 +985,146 @@ static void PC_THISCALL pc_values_screen_v19(void *screen)
 	while (g_iterate(&iterator))
 		if (AT(iterator.item, 4, long) - 1 == current) { g_select_datum(list, iterator.datum); break; }
 	g_screen_v19(screen);
+}
+
+/* ---- (bots) the Bots item of a split screen custom game (c_squad_setting_list, squad_settings_screen.cpp) ----
+ * The squad settings screen ("Split Screen: Custom Game Setup") lists Change Map, Change Rules, Quick Options and Switch
+ * To: Co-Op Game in a split screen custom game (session_lobby_get_mode 1: its list's constructor adds items 0, 1, 4, 6).
+ * There, with bots to be had (game version 1.0), the screen's v18 adds a fifth record before the screen is built: item
+ * 10 (the game's are 0 to 9), "Bots...". Its v3 shows the bots for it on the right (name, description, value: the
+ * game's v3 for every other item), and the list's handler opens the Bots page for it (the game's handle_item has no
+ * case for 10). The Bots page is the category screen of a session's variant (variant_category_screen_load_session,
+ * screen 0xde, as Quick Options opens it) showing the category BOTS_CATEGORY: two rows, Number of Bots and Bot Skill,
+ * whose values are PC Options' value screen. In the lobby each screen takes the last one's place: a value chosen opens
+ * the Bots page again (as the game's own value list does for the session's variant), and B on the Bots page opens Custom
+ * Game Setup again (the category screen's own v10: the session's list is "alternate"). */
+#define SQUAD_LIST 0x610                          /* c_squad_settings_screen's list (its constructor) */
+#define SQUAD_HANDLER 0x408                       /* c_squad_setting_list's item handler (after items[7]) */
+#define SQUAD_BOTS 10                             /* the Bots item: its record's short at +2 */
+extern void PC_FASTCALL g_list_item_add(void *list, short item) __asm__("?list_item_add@@YIXPAVc_ui_item_list@@F@Z");
+extern long PC_FASTCALL g_squad_focused(void *list) __asm__("?squad_settings_get_focused_item@@YIJPAVc_squad_setting_list@@@Z");
+extern long PC_FASTCALL g_lobby_mode(void) __asm__("?session_lobby_get_mode@@YIJXZ");
+extern void PC_THISCALL g_squad_handle_item(void *list, void **controller, long *item) __asm__("?handle_item@c_squad_setting_list@@QAEXPAPAUs_controller_reference@@PAJ@Z");
+extern void PC_THISCALL g_ui_widget_v3(void *widget) __asm__("?v3@c_ui_widget@@UAEXXZ");
+extern void PC_FASTCALL g_bitmap_set(void *widget, void *bitmap) __asm__("?bitmap_widget_set_bitmap@@YIXPAUs_picture_widget_view@@PAUs_bitmap_element@@@Z");
+extern void PC_FASTCALL g_bitmap_frame(void *widget, short frame) __asm__("?bitmap_widget_set_frame@@YIXPAUs_picture_widget_view@@F@Z");
+extern void PC_FASTCALL g_screen_bitmap(long index, void *widget, long bitmap_index) __asm__("?bitmap_widget_set_screen_bitmap@@YIXJPAUs_picture_widget_view@@J@Z");
+extern void *PC_STDCALL g_load_category_session(void *parameters) __asm__("?variant_category_screen_load_session@@YGPAVc_ui_screen@@PAUs_screen_parameters@@@Z");
+extern unsigned char g_squad_v18[] __asm__("?v18@c_squad_settings_screen@@UAEXPAX@Z");
+extern unsigned char g_squad_v3[] __asm__("?v3@c_squad_settings_screen@@UAEXXZ");
+extern unsigned char g_squad_list_v20[] __asm__("?v20@c_squad_setting_list@@UAEXPAVc_ui_widget@@J@Z");
+extern unsigned char g_category_get_load[] __asm__("?get_load_proc@c_variant_category_options_screen@@UAEP6GPAVc_ui_screen@@PAUs_screen_parameters@@@ZXZ");
+extern void *g_vt_squad_screen[] __asm__("??_7c_squad_settings_screen@@6B@");
+extern void *g_vt_squad_list[] __asm__("??_7c_squad_setting_list@@6B@");
+extern void *g_vt_category_screen[] __asm__("??_7c_variant_category_options_screen@@6B@");
+typedef void (PC_THISCALL *method_pointer)(void *self, void *p);
+typedef void *(PC_THISCALL *method_load)(void *self);
+static method_pointer g_old_squad_v18;
+static method_void g_old_squad_v3;
+static method_widget g_old_squad_list_v20;
+static method_load g_old_category_get_load;
+static int g_bots_item_logged;
+/* the Bots page: the category screen of a session's variant, showing BOTS_CATEGORY */
+static void *PC_STDCALL pc_load_bots_page(void *parameters)
+{
+	void *screen = g_load_category_session(parameters);
+	if (screen) AT(screen, CATEGORY_SCREEN_ID, long) = BOTS_CATEGORY;
+	return screen;
+}
+static void open_bots_page(void **controller)
+{	/* in the lobby's channel and window (3, 4), as Quick Options opens its screen (variant_category_screen_open) */
+	unsigned char parameters[PARAMETERS_SIZE];
+	memset(parameters, 0, sizeof(parameters));
+	g_screen_request(parameters, 0, NULL, (short)(1 << AT(*controller, 4, long)), 3, 4, (long)(ULONG_PTR)pc_load_bots_page);
+	AT(parameters, PARAMETERS_LOAD, screen_load)(parameters);
+}
+/* (a screen rebuilt, as going back does) the Bots page's screen is made again as the Bots page */
+static void *PC_THISCALL pc_category_get_load(void *screen)
+{
+	return AT(screen, CATEGORY_SCREEN_ID, long) == BOTS_CATEGORY ? (void *)pc_load_bots_page : g_old_category_get_load(screen);
+}
+static int squad_item(void *list, long datum)
+{
+	void *record = datum != -1 ? g_pool_lookup(AT(list, LIST_POOL, void *), datum) : NULL;
+	return record ? AT(record, 2, short) : -1;
+}
+static void PC_THISCALL pc_squad_handle_item(void *list, void **controller, long *item)
+{
+	if (squad_item(list, *item) == SQUAD_BOTS) { open_bots_page(controller); return; }
+	g_squad_handle_item(list, controller, item);
+}
+static void PC_THISCALL pc_squad_v18(void *screen, void *parameters)
+{
+	void *list = (char *)screen + SQUAD_LIST;
+	if (g_lobby_mode() == 1 && h2n_bots_wanted() >= 0)
+	{
+		struct { void *item; void *pool; long datum; long index; } iterator;   /* s_list_item_iterator */
+		int there = 0;
+		iterator.item = NULL; iterator.pool = AT(list, LIST_POOL, void *); iterator.datum = -1; iterator.index = -1;
+		while (g_iterate(&iterator)) if (AT(iterator.item, 2, short) == SQUAD_BOTS) there = 1;
+		if (!there) g_list_item_add(list, SQUAD_BOTS);
+		if (!g_bots_item_logged) { g_bots_item_logged = 1; h2n_log("Bots: the Bots item is on Custom Game Setup (a split screen custom game)\n"); }
+	}
+	if (AT(list, SQUAD_HANDLER + HANDLER_OWNER, void *) == list && AT(list, SQUAD_HANDLER + HANDLER_METHOD, void *) == (void *)g_squad_handle_item)
+		AT(list, SQUAD_HANDLER + HANDLER_METHOD, void *) = (void *)pc_squad_handle_item;
+	g_old_squad_v18(screen, parameters);
+}
+static void PC_THISCALL pc_squad_list_v20(void *list, void *item, long index)
+{
+	g_old_squad_list_v20(list, item, index);
+	if (squad_item(list, AT(item, ITEM_DATUM, long)) == SQUAD_BOTS)
+	{
+		static wchar16 text[] = { 'B', 'o', 't', 's', '.', '.', '.', 0 };
+		set_widget_text(g_find_child(item, 6, 0, 0), text);
+	}
+}
+/* the right of the screen for the Bots item: its name, what the bots are, how many and how well they play */
+static void PC_THISCALL pc_squad_v3(void *screen)
+{
+	wchar16 text[0x100];
+	char value[64];
+	void *bitmap;
+	int n, s;
+	if (g_squad_focused((char *)screen + SQUAD_LIST) != SQUAD_BOTS) { g_old_squad_v3(screen); return; }
+	n = h2n_bots_wanted(); s = bots_sense_skill();
+	if (n <= 0) snprintf(value, sizeof(value), "None");
+	else snprintf(value, sizeof(value), n == 1 ? "%d Bot, %s" : "%d Bots, %s", n, s >= 0 && s < 4 ? k_bot_skill_names[s] : "");
+	to_wide("BOTS:", text); set_widget_text(g_find_child(screen, 6, 3, 0), text);   /* (text 3 is the name, top right; text 2 the description, bottom left) */
+	to_wide("Computer players who join the game and play it with you. Choose how many and how well they play.", text); set_widget_text(g_find_child(screen, 6, 2, 0), text);
+	to_wide(value, text); set_widget_text(g_find_child(screen, 6, 4, 0), text);
+	if ((bitmap = g_find_child(screen, 8, 4, 0)))
+	{	/* the player's figure Change Rules shows for Slayer (the screen's bitmap 1, picture 0), as the game's v3 sets it */
+		g_bitmap_set(bitmap, NULL); g_screen_bitmap(1, bitmap, 0); g_bitmap_frame(bitmap, 0);
+	}
+	g_ui_widget_v3(screen);
+}
+extern unsigned char g_menu_screen_v18[] __asm__("?v18@c_screen_with_menu@@UAEXPAX@Z");
+static method_pointer g_old_category_screen_v18;
+static void PC_THISCALL pc_category_screen_v18(void *screen, void *parameters)
+{
+	g_old_category_screen_v18(screen, parameters);
+	if (AT(screen, CATEGORY_SCREEN_ID, long) == BOTS_CATEGORY)
+	{	/* (the Bots page) its texts: 0 the title, 3 the line by the player's figure (the variant's name), 2 the line under
+		   it (text 1 is the buttons' line, kept) */
+		wchar16 text[0x80];
+		to_wide("BOTS", text); set_widget_text(g_find_child(screen, 6, 0, 0), text);
+		to_wide("Computer Players", text); set_widget_text(g_find_child(screen, 6, 3, 0), text);
+		to_wide("They join the game with you and play it as a player does.", text); set_widget_text(g_find_child(screen, 6, 2, 0), text);
+	}
+}
+static void bots_item_install(void)
+{
+	int v18c = vtable_slot(g_vt_category_screen, g_menu_screen_v18);
+	int v18 = vtable_slot(g_vt_squad_screen, g_squad_v18), v3 = vtable_slot(g_vt_squad_screen, g_squad_v3), v20 = vtable_slot(g_vt_squad_list, g_squad_list_v20);
+	int load = vtable_slot(g_vt_category_screen, g_category_get_load);
+	void *unused;
+	if (v18 < 0 || v3 < 0 || v20 < 0 || load < 0 || v18c < 0) { h2n_log("Bots: no Bots item on Custom Game Setup - the squad settings screen or the category screen is not as this build expects\n"); return; }
+	swap(&g_vt_squad_screen[v18], g_squad_v18, (void *)pc_squad_v18, (void **)&g_old_squad_v18);
+	swap(&g_vt_squad_screen[v3], g_squad_v3, (void *)pc_squad_v3, (void **)&g_old_squad_v3);
+	swap(&g_vt_squad_list[v20], g_squad_list_v20, (void *)pc_squad_list_v20, (void **)&g_old_squad_list_v20);
+	swap(&g_vt_category_screen[load], g_category_get_load, (void *)pc_category_get_load, (void **)&g_old_category_get_load);
+	swap(&g_vt_category_screen[v18c], g_menu_screen_v18, (void *)pc_category_screen_v18, (void **)&g_old_category_screen_v18);
+	(void)unused;
 }
 
 /* ---- at start: everything is checked first; nothing is changed unless all of it is as expected ---- */
@@ -1350,6 +1539,7 @@ void h2n_pc_install(void)
 	swap(&g_vt_values_screen[19], g_values_screen_v19, (void *)pc_values_screen_v19, (void **)&g_old_values_screen_v19);
 	g_pc_installed = 1;
 	h2n_log("PC Options: added to Settings (the game's variant screens 0xdd and 0xdf show the layer's options)\n");
+	bots_item_install();                    /* (bots) the Bots item of a split screen custom game: its page is those screens too */
 	{	/* (s11a) and to the campaign pause menu: its Controller Settings becomes Settings (Controller Settings, PC Options) */
 		if (g_vt_pause[20] != (void *)g_pause_v20 || !ingame_install())
 			h2n_log("PC Options: not added to the pause menu - its list or the controller settings' screens are not as this build expects\n");
@@ -1405,6 +1595,12 @@ extern void PC_FASTCALL g_options_new(void *options) __asm__("?game_options_set_
 extern void PC_FASTCALL g_game_change(const void *options) __asm__("?main_request_map_change@@YIXPBUs_game_options@@@Z");
 extern void *PC_FASTCALL g_level_find(const char *name) __asm__("?level_find_campaign_by_filename@@YIPAUs_entry_a@@PBD@Z");
 extern void __stdcall g_local_players(void *entries, void *address, void *count) __asm__("?player_slots_list_local_players@@YGXPAX00@Z");
+/* (a multiplayer map, H2N_AUTOSTART=mp:<map>) the menus' map list (record pool of {salt, downloaded, -, map id}), a map's
+   entry in the globals (its scenario path at +0xb4c) and a game type's default variant (0 Slayer .. 6 Territories) */
+extern void *PC_FASTCALL g_mp_list(void) __asm__("?level_get_multiplayer_list@@YIPAUs_record_pool@@XZ");
+extern unsigned char *PC_FASTCALL g_mp_map(long map_id) __asm__("?level_find_multiplayer_map@@YIPAUs_entry_c@@J@Z");
+extern void *__stdcall g_variant_defaults(void *variant, long type) __asm__("?game_variant_initialize_defaults@@YGPAUs_game_variant@@PAU1@J@Z");
+int __cdecl h2n_bots_options(unsigned char *options);   /* (bots.c) H2N_BOTS bots added to a multiplayer game's options */
 unsigned __cdecl h2n_frames(void);
 static int g_at_phase;                /* 0 not started, 1 started (the menu's level still up), 2 the autostarted level is running,
                                          3 (a replay's seek back) the level started again, waiting for its map's start */
@@ -1500,6 +1696,32 @@ int __cdecl h2n_theatre_start_level(const char *map, int diff, unsigned seed)
 	g_at_path = path; g_at_options = options;
 	return 1;
 }
+/* (theatre in the menu, input.c) a multiplayer film's game started from the main menu with the options its game started
+   with - the map, the variant, the players and bots on their machines and teams - as H2N_AUTOSTART starts one, so its
+   ticks count from 0 and a seek back starts it again with the same options (h2n_autostart_again); 0 if the main menu is
+   not up. The film's game state, loaded at its map's start (input.c film_started), puts the rest back. */
+static int g_at_fixed;                /* (a film's options: started as they are, not built again from H2N_AUTOSTART's settings) */
+int __cdecl h2n_theatre_start_options(const unsigned char *film)
+{
+	static char path[0x104];
+	static unsigned char options[0x1118 + 16];
+	unsigned char *view = *(unsigned char **)H2N_VA(0x4e6948u, 0u);
+	if (h2n_v15 || !view || *(long *)(view + 8) != 3 || !film) return 0;
+	memcpy(options, film, 0x1118);
+	snprintf(path, sizeof(path), "%s", (const char *)options + 0x1c);
+	{
+		const unsigned char *now = (const unsigned char *)H2N_VA(0x4cf7ccu, 0u), *was = options + 0x2cd;
+		h2n_log("theatre: the film's local machine %02x%02x%02x%02x%02x%02x, this machine %02x%02x%02x%02x%02x%02x\n", was[0], was[1], was[2], was[3], was[4], was[5], now[0], now[1], now[2], now[3], now[4], now[5]);
+	}
+	g_at_last_tick = *(DWORD *)0x510C54u ? *(DWORD *)(*(DWORD *)0x510C54u + 8) : 0;
+	g_at_saw_inactive = 0;
+	g_at_phase = 1;
+	g_at_fixed = 1;
+	h2n_log("theatre: starting %s (multiplayer, map id %ld) with the film's options\n", path, *(long *)(options + 0x18));
+	g_game_change(options);
+	g_at_path = path; g_at_options = options;
+	return 1;
+}
 /* (theatre in the menu, input.c) the main menu up with a player signed in: a film's level can be started */
 int __cdecl h2n_theatre_ready(void)
 {
@@ -1512,7 +1734,7 @@ int __cdecl h2n_theatre_ready(void)
 	return count > 0;
 }
 /* (theatre in the menu) the film over and the main menu back: no level ticks counted until the next */
-void __cdecl h2n_theatre_level_over(void) { g_at_phase = 0; g_at_path = NULL; g_at_options = NULL; g_at_film_seed_set = 0; }
+void __cdecl h2n_theatre_level_over(void) { g_at_phase = 0; g_at_path = NULL; g_at_options = NULL; g_at_film_seed_set = 0; g_at_fixed = 0; }
 void __cdecl h2n_autostart_poll(void)
 {
 	static int state = -1;            /* -1 not looked, 0 off/done, 1 waiting */
@@ -1530,8 +1752,10 @@ void __cdecl h2n_autostart_poll(void)
 		if (!name || !*name) return;
 		if (h2n_v15) { h2n_log("autotest: H2N_AUTOSTART is for game version 1.0 only\n"); return; }
 		if (strchr(name, '\\')) snprintf(path, sizeof(path), "%s", name);
+		else if (!_strnicmp(name, "mp:", 3)) snprintf(path, sizeof(path), "scenarios\\multi\\%s\\%s", name + 3, name + 3);
 		else snprintf(path, sizeof(path), "scenarios\\solo\\%s\\%s", name, name);
-		h2n_log("autotest: %s will be started at difficulty %d once the main menu is up and a player is signed in\n", path, h2n_env_int("H2N_AUTODIFF", 0));
+		if (strstr(path, "\\multi\\")) h2n_log("autotest: %s (multiplayer, game type %d) will be started once the main menu is up and a player is signed in\n", path, h2n_env_int("H2N_AUTOVARIANT", 0));
+		else h2n_log("autotest: %s will be started at difficulty %d once the main menu is up and a player is signed in\n", path, h2n_env_int("H2N_AUTODIFF", 0));
 		state = 1;
 	}
 	view = *(unsigned char **)H2N_VA(0x4e6948u, 0u);          /* the game options (state at +8: 3 = the main menu) */
@@ -1548,9 +1772,71 @@ void __cdecl h2n_autostart_poll(void)
 int __cdecl h2n_autostart_again(void)
 {
 	unsigned waited = 1;
-	if (!g_at_path || !autostart_options(g_at_options, g_at_path, &waited)) return 0;
+	if (!g_at_path || (!g_at_fixed && !autostart_options(g_at_options, g_at_path, &waited))) return 0;
 	h2n_autotest_level_restart();
 	g_game_change(g_at_options);
+	return 1;
+}
+/* (H2N_AUTOSTART=mp:<map>) a local multiplayer game, filled the way the squad session's game start fills one
+   (network_session_start_game, retail 0x6ec80): the type 2, a local game (+5 = 1), no campaign (+0x14 -1), the map's id
+   (+0x18, from the menus' map list by its scenario path), the variant's index -1 (+0x130) and the game type's default
+   variant (+0x134, H2N_AUTOVARIANT: 0 Slayer, the default); the signed in players on this machine; then H2N_BOTS bots.
+   The options' g_options_new defaults stay (+4 1, +6 the ticks a second, +0x12a 1): the session start leaves them too. */
+static int autostart_multiplayer(unsigned char *options, const char *path)
+{
+	long count = 0, map_id = -1, i;
+	unsigned char address[8], *pool = (unsigned char *)g_mp_list();
+	const char *want = strrchr(path, '\\'), *found = NULL;
+	int bots;
+	want = want ? want + 1 : path;
+	if (pool && *(unsigned char **)(pool + 0x44))
+	{
+		long size = *(long *)(pool + 0x24), high = *(long *)(pool + 0x38);
+		unsigned char *data = *(unsigned char **)(pool + 0x44);
+		for (i = 0; i < high && map_id == -1; i++)
+		{
+			unsigned char *item = data + size * i, *entry;
+			const char *have;
+			if (!*(short *)item) continue;                                      /* (a free slot: salt 0) */
+			entry = g_mp_map(*(long *)(item + 4));
+			if (!entry) continue;
+			have = strrchr((const char *)entry + 0xb4c, '\\');
+			have = have ? have + 1 : (const char *)entry + 0xb4c;
+			if (!_stricmp(have, want)) { map_id = *(long *)(item + 4); found = (const char *)entry + 0xb4c; }
+		}
+		if (map_id == -1)
+		{
+			h2n_log("autotest: %s is not in the menus' multiplayer maps; they are:\n", want);
+			for (i = 0; i < high; i++)
+			{
+				unsigned char *item = data + size * i, *entry;
+				if (!*(short *)item || !(entry = g_mp_map(*(long *)(item + 4)))) continue;
+				h2n_log("autotest:   map %ld: %.64s\n", *(long *)(item + 4), (const char *)entry + 0xb4c);
+			}
+		}
+	}
+	options[0] = 2; options[1] = options[2] = options[3] = 0;              /* the state: multiplayer */
+	options[5] = 1;                                                          /* a local game (no session, no network) */
+	*(unsigned *)(options + 0x10) = (unsigned)h2n_env_int("H2N_AUTOSEED", 1);
+	/* the game's id (+8, +0xc): random bytes in the defaults (transport_get_random_bytes). The spawn points' scores
+	   (player_choose_spawn_location) and the random weapon set start from it, so taken from the seed, for a replay
+	   to spawn where the recording did */
+	*(unsigned *)(options + 8) = *(unsigned *)(options + 0x10) * 1664525u + 1013904223u;
+	*(unsigned *)(options + 0xc) = *(unsigned *)(options + 8) * 1664525u + 1013904223u;
+	*(long *)(options + 0x14) = -1;
+	*(long *)(options + 0x18) = map_id;
+	strncpy((char *)options + 0x1c, found ? found : path, 0x103);          /* (the map list's own path: some are deeper, scenarios\multi\halo\...) */
+	*(long *)(options + 0x130) = -1;
+	g_variant_defaults(options + 0x134, h2n_env_int("H2N_AUTOVARIANT", 0));
+	if (h2n_env_int("H2N_AUTOTEAMS", 0)) options[0x134 + 0x48] |= 1;      /* (bots' test) team play: the variant's flag bit 0 */
+	g_local_players(options + 0x2d4, address, &count);
+	options[0x2cc] = 1;
+	memcpy(options + 0x2cd, address, 6);
+	*(long *)(options + 0x268) = 1;
+	memcpy(options + 0x26c, address, 6);
+	bots = h2n_bots_options(options);
+	h2n_log("autotest: starting %s (multiplayer, map id %ld%s, game type %d), %ld player(s) and %d bot(s), seed %u\n", (const char *)options + 0x1c, map_id,
+		map_id == -1 ? " - not found" : "", h2n_env_int("H2N_AUTOVARIANT", 0), count, bots, *(unsigned *)(options + 0x10));
 	return 1;
 }
 static int autostart_options(unsigned char *options, const char *path, unsigned *waited_p)
@@ -1567,6 +1853,7 @@ static int autostart_options(unsigned char *options, const char *path, unsigned 
 		return 0;
 	}
 	g_options_new(options);
+	if (strstr(path, "\\multi\\")) return autostart_multiplayer(options, path);
 	options[0] = 1; options[1] = options[2] = options[3] = 0;              /* the state: campaign */
 	*(unsigned *)(options + 0x10) = g_at_film_seed_set ? g_at_film_seed : (unsigned)h2n_env_int("H2N_AUTOSEED", 1); /* the random seed (the menu's: rand ^ ticks ^ time) */
 	strncpy((char *)options + 0x1c, path, 0x103);

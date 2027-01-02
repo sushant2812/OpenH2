@@ -2626,6 +2626,7 @@ void __cdecl h2n_ip_tick_before(void)
 		if (on && h2n_rec_leakfix()) h2n_scrub_stack(0x40000);
 	}
 	h2n_rec_tick_control();                       /* (input.c: the trace's per-tick player control) */
+	{ void __cdecl h2n_bots_tick(void); h2n_bots_tick(); }   /* (bots.c: who is in a game with bots) */
 	{ void __cdecl h2n_local_seed_tick(void); h2n_local_seed_tick(); }   /* (timing.c: the local seed the tick finds, at any frame rate) */
 	ai_scratch_clear();
 	head_track_test();

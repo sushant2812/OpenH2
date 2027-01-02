@@ -1554,6 +1554,10 @@ unsigned __cdecl h2n_present(unsigned interval, const unsigned *counters, unsign
 			int __cdecl h2n_record_frame(void);     /* (autotest) a replay played to its end (H2N_REPLAY, input.c) */
 			if (h2n_record_frame()) { at_frame = 1; if (!stop_frame) stop_frame = (int)g_frames; }
 		}
+		{
+			int __cdecl h2n_bots_done(void);        /* (autotest) the bots' cover test through every goal (bots_control.c) */
+			if (h2n_bots_done()) { at_frame = 1; if (!stop_frame) stop_frame = (int)g_frames; }
+		}
 		if (limit || at_frame || (g_run_seconds && !stop_frame && now >= QUIET_AFTER && quiet >= QUIET_FOR))
 		{
 			InterlockedIncrement(&g_reporting);
@@ -1566,6 +1570,7 @@ unsigned __cdecl h2n_present(unsigned interval, const unsigned *counters, unsign
 			gx_report();
 			apu_report();
 			h2n_log("the game's main loop was still running when the test stopped it\n");
+			{ void __cdecl h2n_record_close(void); h2n_record_close(); }   /* (a recording's end written: ExitProcess runs no atexit) */
 			if (g_frametimes) fflush(g_frametimes);
 			h2n_pad_rumble_stop();
 			ExitProcess(0);

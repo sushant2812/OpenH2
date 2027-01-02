@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 
 void h2n_log(const char *format, ...);
 double h2n_seconds(void);
@@ -24,7 +25,7 @@ static const char *g_pc_library;
 static int g_pc_looked, g_pc_seen;
 
 /* presses asked for on the command line of a test: H2N_KEYS=start@12,a@15.5 (a name, and the second it is pressed at) */
-static struct { unsigned button; int analog; double at; unsigned frame, hold; int stick, ticks; } g_script[64];     /* at a second, or (name@f123) at a frame; (name@f123*60) held 60 frames */
+static struct { unsigned button; int analog; double at; unsigned frame, hold; int stick, ticks, port; } g_script[64];     /* at a second, or (name@f123) at a frame; (name@f123*60) held 60 frames; (2:name@...) port 2's */
 static unsigned g_script_count, g_script_polls[64];
 static int g_script_read;
 
@@ -145,6 +146,8 @@ static void read_script(void)
 	{
 		char name[16];
 		unsigned n = 0, i;
+		int port = 0;
+		if (list[0] >= '1' && list[0] <= '4' && list[1] == ':') { port = list[0] - '1'; list += 2; }   /* (tests: another port's press, with H2N_TESTPADS) */
 		while (*list && *list != '@' && *list != ',' && n < 15) name[n++] = *list++;
 		name[n] = 0;
 		if (*list != '@') break;
@@ -153,7 +156,7 @@ static void read_script(void)
 			int stick = i >= sizeof(g_names) / sizeof(g_names[0]) ? (int)(i - sizeof(g_names) / sizeof(g_names[0])) : -1;
 			if (strcmp(name, stick >= 0 ? g_script_sticks[stick] : g_names[i].name)) continue;
 			g_script[g_script_count].button = stick >= 0 ? 0 : g_names[i].button; g_script[g_script_count].analog = stick >= 0 ? -1 : g_names[i].analog;
-			g_script[g_script_count].stick = stick; g_script[g_script_count].hold = 0; g_script[g_script_count].ticks = 0;
+			g_script[g_script_count].stick = stick; g_script[g_script_count].hold = 0; g_script[g_script_count].ticks = 0; g_script[g_script_count].port = port;
 			if (list[1] == 't')               /* (autotest) name@t123*30: at the autostarted level's tick 123, held 30 ticks */
 			{
 				char *end;
@@ -178,6 +181,27 @@ static void read_script(void)
 }
 
 static int key(int code) { return (GetAsyncKeyState(code) & 0x8000) != 0; }
+/* (tests) the scripted presses (H2N_KEYS) of a port, now */
+static void script_presses(h2n_pad *pad, int *lx, int *ly, int *rx, int *ry, unsigned port, double now)
+{
+	int __cdecl h2n_autotest_tick(void); unsigned __cdecl h2n_frames(void);
+	int tick;
+	unsigned i;
+	if (!g_script_read) read_script();
+	tick = g_script_count ? h2n_autotest_tick() : -1;
+	for (i = 0; i < g_script_count; i++)
+		if (g_script[i].port == (int)port && (g_script[i].ticks ? (tick >= 0 && (unsigned)tick >= g_script[i].frame && (unsigned)tick < g_script[i].frame + g_script[i].hold) : g_script[i].at < 0.0 ? (g_script[i].hold ? h2n_frames() >= g_script[i].frame && h2n_frames() < g_script[i].frame + g_script[i].hold
+				: (h2n_frames() >= g_script[i].frame && g_script_polls[i] < 2 && ++g_script_polls[i])) : (now >= g_script[i].at && now < g_script[i].at + 0.12)))     /* a frame-timed press lasts two readings (or its hold) */
+		{
+			pad->buttons |= g_script[i].button;
+			if (g_script[i].analog >= 0) pad->analog[g_script[i].analog] = 255;
+			switch (g_script[i].stick)
+			{
+			case 0: *ly += 32767; break; case 1: *ly -= 32767; break; case 2: *lx -= 32767; break; case 3: *lx += 32767; break;
+			case 4: *ry += 32767; break; case 5: *ry -= 32767; break; case 6: *rx -= 32767; break; case 7: *rx += 32767; break;
+			}
+		}
+}
 
 /* ---- (s10v) the keyboard and the mouse as port 1's controller: every button's keys can be chosen ----
  * H2Classic Settings (Keyboard + Mouse Settings) saves two keys for each of the controller's buttons and for each way of
@@ -378,6 +402,7 @@ static void pc_library(void)
  * that is not connected is slow on some systems, so an empty port is looked at again only every half second. */
 static double g_port_looked[4];
 static int g_port_there[4];
+static int replay_ports(void);                    /* (a replay) the film's local players' ports, or 0 when none plays */
 static int g_test_pads = -1;                      /* H2N_TESTPADS=n (tests): ports 2..n reported plugged in, pressed through the key file ("2:a") */
 static int test_pad(unsigned port) { if (g_test_pads < 0) g_test_pads = getenv("H2N_TESTPADS") ? atoi(getenv("H2N_TESTPADS")) : 0; return (int)port < g_test_pads; }
 int h2n_pad_connected(unsigned port)
@@ -387,6 +412,7 @@ int h2n_pad_connected(unsigned port)
 	int lx, ly, rx, ry;
 	if (port == 0) return 1;
 	if (port > 3) return 0;
+	if (replay_ports()) return (replay_ports() >> port) & 1;   /* (a replay: the ports its film's players had, whatever is plugged in now) */
 	if (test_pad(port)) return 1;
 	pc_library();
 	now = h2n_seconds();
@@ -405,6 +431,7 @@ void h2n_pad_read_port(unsigned port, h2n_pad *pad)
 	if (port == 0) { h2n_pad_read(pad); return; }
 	pc_library();
 	if (port > 3) return;
+	if (replay_ports()) return;                          /* (a replay: ports 2-4 idle - the film's ticks play its split screen players) */
 	if (!pc_read(port, pad, &lx, &ly, &rx, &ry))
 	{
 		g_port_there[port] = 0;
@@ -413,6 +440,7 @@ void h2n_pad_read_port(unsigned port, h2n_pad *pad)
 	}
 	else if (!window_focused()) { memset(pad, 0, sizeof(*pad)); lx = ly = rx = ry = 0; }
 	live_presses(pad, &lx, &ly, &rx, &ry, port);
+	script_presses(pad, &lx, &ly, &rx, &ry, port, h2n_seconds());
 	pad->lx = (short)(lx > 32767 ? 32767 : lx < -32768 ? -32768 : lx); pad->ly = (short)(ly > 32767 ? 32767 : ly < -32768 ? -32768 : ly);
 	pad->rx = (short)(rx > 32767 ? 32767 : rx < -32768 ? -32768 : rx); pad->ry = (short)(ry > 32767 ? 32767 : ry < -32768 ? -32768 : ry);
 }
@@ -473,20 +501,7 @@ void h2n_pad_read(h2n_pad *pad)
 	}
 	if (g_wheel_polls > 0) InterlockedDecrement(&g_wheel_polls);
 	live_presses(pad, &lx, &ly, &rx, &ry, 0);
-	int __cdecl h2n_autotest_tick(void);
-	int tick = g_script_count ? h2n_autotest_tick() : -1;
-	for (i = 0; i < g_script_count; i++)
-		if (g_script[i].ticks ? (tick >= 0 && (unsigned)tick >= g_script[i].frame && (unsigned)tick < g_script[i].frame + g_script[i].hold) : g_script[i].at < 0.0 ? (g_script[i].hold ? h2n_frames() >= g_script[i].frame && h2n_frames() < g_script[i].frame + g_script[i].hold
-				: (h2n_frames() >= g_script[i].frame && g_script_polls[i] < 2 && ++g_script_polls[i])) : (now >= g_script[i].at && now < g_script[i].at + 0.12))     /* a frame-timed press lasts two readings (or its hold) */
-		{
-			pad->buttons |= g_script[i].button;
-			if (g_script[i].analog >= 0) pad->analog[g_script[i].analog] = 255;
-			switch (g_script[i].stick)
-			{
-			case 0: ly += 32767; break; case 1: ly -= 32767; break; case 2: lx -= 32767; break; case 3: lx += 32767; break;
-			case 4: ry += 32767; break; case 5: ry -= 32767; break; case 6: rx -= 32767; break; case 7: rx += 32767; break;
-			}
-		}
+	script_presses(pad, &lx, &ly, &rx, &ry, 0, now);
 	pad->lx = (short)(lx > 32767 ? 32767 : lx < -32768 ? -32768 : lx); pad->ly = (short)(ly > 32767 ? 32767 : ly < -32768 ? -32768 : ly);
 	pad->rx = (short)(rx > 32767 ? 32767 : rx < -32768 ? -32768 : rx); pad->ry = (short)(ry > 32767 ? 32767 : ry < -32768 ? -32768 : ry);
 	rec_pad(pad);                    /* (autotest) recorded, or replaced by the recording (H2N_RECORD / H2N_REPLAY) */
@@ -590,18 +605,23 @@ static rec_pad_entry *g_rp_pads; static rec_mouse_entry *g_rp_mice; static rec_c
 static unsigned g_rp_pad_n, g_rp_mouse_n, g_rp_check_n, g_rp_pad_at, g_rp_mouse_at, g_rp_check_at, g_rp_end_tick;
 static rec_pad_entry g_rp_cur;
 static unsigned char g_rp_flags_now(void) { return g_rp_cur.flags; }
+static unsigned g_rp_ports;                             /* (a replay) the controller ports of its local players (header ports=; 1: port 1 only) */
+static int replay_ports(void) { return g_rec == 2 ? (int)(g_rp_ports ? g_rp_ports : 1) : 0; }
 static unsigned g_rp_skipped, g_rp_reused, g_rp_checked, g_rp_off, g_rp_over, g_rp_off_tick;
 static float g_rp_worst;
 /* (version 2) each tick's state */
 #define TS_BLOCK 0x4048
 #define TS_EXTRA (0x94 + 0x358 + 4)
 #define TS_SIZE (TS_BLOCK + TS_EXTRA)
+#define TS_SIZE_MAX (TS_SIZE + 3 * 0x94)                /* (pcs=4: the other three local players' control entries after the seed) */
 #define TS_KEY_EVERY 1800
 typedef struct { int tick; const unsigned char *payload; unsigned len; } rec_tick_entry;
 int h2n_env_int(const char *name, int otherwise);
 static rec_tick_entry *g_ts; static unsigned g_ts_n, g_ts_at, g_ts_used, g_ts_missed; static int g_ts_cur_tick = -1;
 static unsigned char *g_rp_data;                        /* (the file, kept: the ticks' payloads point into it) */
-static unsigned char g_ts_state[TS_SIZE], g_ts_prev[TS_SIZE], g_ts_play[TS_SIZE], g_ts_out[TS_SIZE + TS_SIZE / 8 + 64];
+static unsigned char g_ts_state[TS_SIZE_MAX], g_ts_prev[TS_SIZE_MAX], g_ts_play[TS_SIZE_MAX], g_ts_out[TS_SIZE_MAX + TS_SIZE_MAX / 8 + 64];
+static unsigned g_ts_pcs = 4, g_ts_size = TS_SIZE_MAX;  /* the local players' control entries in a tick's state: 4 written (pcs=4), 1 in older files */
+static void ts_set_pcs(unsigned pcs) { g_ts_pcs = pcs >= 1 && pcs <= 4 ? pcs : 1; g_ts_size = TS_SIZE + (g_ts_pcs - 1) * 0x94; }
 static int g_ts_last_key = -TS_KEY_EVERY; static unsigned g_ts_written, g_ts_bytes;
 static FILE *g_conv_file; static unsigned char g_conv_end[5]; static int g_conv_has_end;
 static int g_rp_fxseed, g_rp_sndseed, g_rp_nocam;                     /* (fxseed=1: effects_hook; cam=0: no camera record in the ticks' states) */
@@ -617,23 +637,23 @@ static const unsigned char *ts_get_varint(const unsigned char *p, const unsigned
 /* cur against prev (or zeros, key): the payload in g_ts_out, its length returned */
 static unsigned ts_encode(const unsigned char *cur, const unsigned char *prev, int key)
 {
-	static const unsigned char zeros[TS_SIZE];
+	static const unsigned char zeros[TS_SIZE_MAX];
 	unsigned char *o = g_ts_out;
 	unsigned i = 0;
 	if (key) prev = zeros;
 	*o++ = (unsigned char)(key ? 1 : 0);
-	while (i < TS_SIZE)
+	while (i < g_ts_size)
 	{
 		unsigned same = i, from, to, run = 0;
-		while (i < TS_SIZE && cur[i] == prev[i]) i++;
-		if (i >= TS_SIZE) break;                            /* (the rest the same: nothing more) */
+		while (i < g_ts_size && cur[i] == prev[i]) i++;
+		if (i >= g_ts_size) break;                          /* (the rest the same: nothing more) */
 		from = i;
-		for (; i < TS_SIZE; i++)                            /* (changed bytes, until four the same in a row) */
+		for (; i < g_ts_size; i++)                          /* (changed bytes, until four the same in a row) */
 		{
 			if (cur[i] != prev[i]) run = 0;
 			else if (++run == 4) break;
 		}
-		to = i < TS_SIZE ? i - 3 : TS_SIZE - run;
+		to = i < g_ts_size ? i - 3 : g_ts_size - run;
 		o = ts_varint(o, from - same); o = ts_varint(o, to - from);
 		memcpy(o, cur + from, to - from); o += to - from;
 		i = to;
@@ -645,12 +665,12 @@ static int ts_decode(const unsigned char *p, unsigned len, unsigned char *state)
 	const unsigned char *end = p + len;
 	unsigned at = 0, same, changed;
 	if (!len) return 0;
-	if (*p++ & 1) memset(state, 0, TS_SIZE);
+	if (*p++ & 1) memset(state, 0, g_ts_size);
 	while (p < end)
 	{
 		if (!(p = ts_get_varint(p, end, &same)) || !(p = ts_get_varint(p, end, &changed))) return 0;
 		at += same;
-		if (at + changed > TS_SIZE || p + changed > end) return 0;
+		if (at + changed > g_ts_size || p + changed > end) return 0;
 		memcpy(state + at, p, changed); p += changed; at += changed;
 	}
 	return 1;
@@ -727,6 +747,10 @@ static void __cdecl rec_at_exit(void) { if (g_rec == 1) rec_end((int)g_rec_last_
 static void film_hook(void); static int film_wanted(void); static int film_unpack(const unsigned char *z, unsigned zlen, unsigned raw);
 static int g_th_diff; static int g_rp_film; static int film_on_now(void); static int g_th_session; static void theatre_end(const char *why); static void theatre_pad(const h2n_pad *real); static char g_rp_film_map[64]; static int call_redirect(BYTE *from, unsigned span, void *callee, void *to);
 static int g_film_keep = 20; static char g_film_dir[MAX_PATH];                                      /* (recent films) */
+#define FILM_OPTIONS_SIZE 0x1118                        /* (a multiplayer film's 'O': the options its game started with, s_session_options) */
+static int g_film_type;                                 /* (recording) the film's game: 1 campaign, 2 multiplayer */
+static unsigned char *g_rp_options;                     /* (a multiplayer film played) its 'O' */
+static char g_rp_title[96];                             /* (a multiplayer film played) "Map  -  Variant", the timeline's title */
 typedef struct { int tick; unsigned char kind, flags; } rec_req_entry;   /* ('R') a revert (1) or a level restart (2), the main loop's */
 static rec_req_entry *g_rp_reqs; static unsigned g_rp_req_n, g_rp_req_at;
 FILE *h2n_real_fopen(const char *name, const char *mode);
@@ -752,9 +776,21 @@ static void replay_load(const char *name)
 		g_rp_fxseed = (s = strstr((char *)data, " fxseed=")) ? atoi(s + 8) : 0;
 		g_rp_sndseed = (s = strstr((char *)data, " sndseed=")) ? atoi(s + 9) : 0;
 		g_rp_nocam = strstr((char *)data, " cam=0") != NULL;
+		ts_set_pcs((s = strstr((char *)data, " pcs=")) ? (unsigned)atoi(s + 5) : 1);   /* (older files: local player 0's control entry only) */
 		g_rp_film = strstr((char *)data, " film=1") != NULL;
 		if ((s = strstr((char *)data, " map=")) != NULL) { size_t k = strcspn(s + 5, " \r\n"); if (k >= sizeof(g_rp_film_map)) k = sizeof(g_rp_film_map) - 1; memcpy(g_rp_film_map, s + 5, k); g_rp_film_map[k] = 0; }
 		if ((s = strstr((char *)data, " diff=")) != NULL) g_th_diff = atoi(s + 6);
+		g_rp_ports = (s = strstr((char *)data, " ports=")) ? (unsigned)strtoul(s + 7, NULL, 10) & 15 : 1;
+		g_rp_title[0] = 0;
+		if (!_strnicmp(g_rp_film_map, "mp:", 3))
+		{	/* (a multiplayer film) the timeline's title: the map's name and the variant's (spaces were '_' in the header) */
+			const char *__cdecl h2n_mp_map_name(const char *map); const char *name = h2n_mp_map_name(g_rp_film_map + 3);
+			char variant[40] = ""; size_t k;
+			if ((s = strstr((char *)data, " variant=")) != NULL) { k = strcspn(s + 9, " \r\n"); if (k >= sizeof(variant)) k = sizeof(variant) - 1; memcpy(variant, s + 9, k); variant[k] = 0; }
+			for (k = 0; variant[k]; k++) if (variant[k] == '_') variant[k] = ' ';
+			snprintf(g_rp_title, sizeof(g_rp_title), "%s%s%s", name ? name : g_rp_film_map + 3, variant[0] ? "  -  " : "", variant);
+			g_th_diff = -1;
+		}
 		h2n_log("replay: %s (%s)\n", name, (char *)data);
 		if ((s = getenv("H2N_REPLAY_CONVERT")) && *s)
 		{	/* (written again as version 2: the header, the readings and checks now, the ticks' states as the replay runs) */
@@ -821,6 +857,11 @@ static void replay_load(const char *name)
 					q += 9 + get32(q + 5); continue;
 				}
 				else if (*q == 'S' && q + 9 <= end) { if (pass) { g_rp_seeds[e].tick = tick; g_rp_seeds[e].seed = get32(q + 5); } e++; q += 9; continue; }
+				else if (*q == 'O' && q + 9 <= end && q + 9 + get32(q + 5) <= end)
+				{	/* (a multiplayer film) the options its game started with */
+					if (pass && get32(q + 5) == FILM_OPTIONS_SIZE && (g_rp_options || (g_rp_options = (unsigned char *)malloc(FILM_OPTIONS_SIZE)))) memcpy(g_rp_options, q + 9, FILM_OPTIONS_SIZE);
+					q += 9 + get32(q + 5); continue;
+				}
 				else if (*q == 'T' && q + 9 <= end && q + 9 + get32(q + 5) <= end)
 				{
 					unsigned len = get32(q + 5);
@@ -846,9 +887,9 @@ static void replay_load(const char *name)
 					if ((n = q_encode(q_tick, q_pay, out))) fwrite(out, 1, n, g_conv_file);
 					q = next; continue;
 				}
-				n = *q == 'M' ? 13 : *q == 'C' ? 25 : *q == 'E' ? 5 : *q == 'S' ? 9 : *q == 'R' ? 7 : (*q == 'T' || *q == 'G') && q + 9 <= end ? 9 + get32(q + 5) : 0;
+				n = *q == 'M' ? 13 : *q == 'C' ? 25 : *q == 'E' ? 5 : *q == 'S' ? 9 : *q == 'R' ? 7 : (*q == 'T' || *q == 'G' || *q == 'O') && q + 9 <= end ? 9 + get32(q + 5) : 0;
 				if (!n || q + n > end) break;
-				if (*q == 'G' || *q == 'R') fwrite(q, 1, n, g_conv_file);
+				if (*q == 'G' || *q == 'R' || *q == 'O') fwrite(q, 1, n, g_conv_file);
 				if (*q == 'M' && (get32(q + 5) || get32(q + 9))) fwrite(q, 1, n, g_conv_file);
 				q += n;
 			}
@@ -876,7 +917,8 @@ static void rec_init(void)
 		const char *map = getenv("H2N_AUTOSTART"), *diff = getenv("H2N_AUTODIFF"), *seed = getenv("H2N_AUTOSEED"), *fixed = getenv("H2N_FIXEDSTEP");
 		g_rec_file = h2n_real_fopen(record, "wb");
 		if (!g_rec_file) { h2n_log("recording: %s cannot be written\n", record); return; }
-		fprintf(g_rec_file, "H2REC 2 map=%s diff=%s seed=%s sens=%g zoom=%g invert=%d hz=%s fixedstep=%s interp=%d ticks=1 fxseed=1 sndseed=1 cam=0\n", map ? map : "-", diff ? diff : "0", seed ? seed : "1",
+		ts_set_pcs(4);
+		fprintf(g_rec_file, "H2REC 2 map=%s diff=%s seed=%s sens=%g zoom=%g invert=%d hz=%s fixedstep=%s interp=%d ticks=1 fxseed=1 sndseed=1 cam=0 pcs=4\n", map ? map : "-", diff ? diff : "0", seed ? seed : "1",
 			h2n_mouse_sensitivity(), h2n_mouse_zoom(), h2n_mouse_invert(), getenv("H2N_HZ") ? getenv("H2N_HZ") : "-", fixed ? fixed : "0", getenv("H2N_INTERP") ? atoi(getenv("H2N_INTERP")) : 1);
 		g_rec = 1;
 		atexit(rec_at_exit);
@@ -887,7 +929,7 @@ static void rec_init(void)
 	{	/* (recent films) recording, with no file until a campaign map starts (film_map_started) */
 		g_rec = 1; g_film_armed = 1; g_film_on = film_on_now();
 		atexit(rec_at_exit);
-		h2n_log("film: each campaign mission is recorded to %s while Recent Films is on (now %s; the last %d kept): PC Options / settings.ini recent_films, looked at as each mission starts\n",
+		h2n_log("film: each campaign mission and multiplayer game is recorded to %s while Recent Films is on (now %s; the last %d kept): PC Options / settings.ini recent_films, looked at as each map starts\n",
 			g_film_dir, g_film_on ? "on" : "off", g_film_keep);
 	}
 	if (g_rec == 1 ? g_film_armed : g_rp_film) film_hook();
@@ -1222,10 +1264,12 @@ static int g_blk_play_tick = -1; static BYTE g_blk_buf[0x4048];
 int h2n_env_int(const char *name, int otherwise);
 #define BLK_EXTRA TS_EXTRA  /* (after the block: local player 0's control entry, *(0x4ED284) + 0x14, its camera record, 0x4E9BD4, the local seed *(0x4E7408) + 4) */
 static BYTE g_blk_extra[BLK_EXTRA];
+void __cdecl h2n_bots_block(unsigned char *update);   /* bots_control.c */
 static void __attribute__((stdcall)) block_take(BYTE *block)
 {
 	int tick = h2n_autotest_tick();
 	DWORD pc = *(volatile DWORD *)0x4ED284u;
+	h2n_bots_block(block);                               /* (the bots' actions first: recorded with the players', or laid over by a replay's) */
 	if (tick >= 0 && g_blk_rec && pc >= 0x10000u)
 	{
 		fwrite(&tick, 4, 1, g_blk_rec); fwrite(block, 0x4048, 1, g_blk_rec);
@@ -1239,11 +1283,12 @@ static void __attribute__((stdcall)) block_take(BYTE *block)
 		memcpy(g_ts_state, block, TS_BLOCK); memcpy(g_ts_state + TS_BLOCK, (void *)(pc + 0x14), 0x94);
 		/* (the camera record left out, cam=0: a replay makes the same one - tested on a live recording at 60 and 120 Hz) */
 		memcpy(g_ts_state + TS_BLOCK + 0x94 + 0x358, (void *)(*(volatile DWORD *)0x4E7408u + 4), 4);
+		if (g_ts_pcs > 1) memcpy(g_ts_state + TS_SIZE, (void *)(pc + 0x14 + 0x94), (g_ts_pcs - 1) * 0x94);   /* (split screen: local players 2-4) */
 		if (key) g_ts_last_key = tick;
 		len = ts_encode(g_ts_state, g_ts_prev, key);
 		head[0] = 'T'; put32(head + 1, (unsigned)tick); put32(head + 5, len);
 		fwrite(head, 1, 9, out); fwrite(g_ts_out, 1, len, out);
-		memcpy(g_ts_prev, g_ts_state, TS_SIZE);
+		memcpy(g_ts_prev, g_ts_state, g_ts_size);
 		g_ts_written++; g_ts_bytes += 9 + len;
 		if (!(g_ts_written % 300)) fflush(out);
 	}
@@ -1260,6 +1305,7 @@ static void __attribute__((stdcall)) block_take(BYTE *block)
 			if (parts < 0) { parts = h2n_env_int("H2N_REPLAY_TICK_PARTS", g_rp_nocam ? 5 : 7); if (parts != (g_rp_nocam ? 5 : 7)) h2n_log("replay: the ticks' states: only parts %d laid over (H2N_REPLAY_TICK_PARTS)\n", parts); }
 			memcpy(block, g_ts_play, TS_BLOCK);
 			if (parts & 1) memcpy((void *)(pc + 0x14), g_ts_play + TS_BLOCK, 0x94);
+			if ((parts & 1) && g_ts_pcs > 1) memcpy((void *)(pc + 0x14 + 0x94), g_ts_play + TS_SIZE, (g_ts_pcs - 1) * 0x94);
 			if (parts & 2) memcpy((void *)0x4E9BD4u, g_ts_play + TS_BLOCK + 0x94, 0x358);
 			if (parts & 4) memcpy((void *)(*(volatile DWORD *)0x4E7408u + 4), g_ts_play + TS_BLOCK + 0x94 + 0x358, 4);
 			g_ts_used++;
@@ -1479,15 +1525,19 @@ static void *film_workspace(void)
 	if (!ws && get && !get(FILM_FORMAT, &a, &b)) ws = malloc(a > b ? a : b);
 	return ws;
 }
-/* the game state's memory loaded from buf, as the campaign's Resume loads a saved game (game_state_load_from_profile) */
-static void film_load(const unsigned char *buf, DWORD base)
+/* the game state's memory loaded from buf, as the campaign's Resume loads a saved game (game_state_load_from_profile:
+   the modules' before and after the load with flags 0xc). A multiplayer film's (mp) with flags 0, as a checkpoint's revert
+   loads one (game_state_revert: 0x20/0x40 only, for the sounds): 4 is "a saved copy", whose simulation_after_load resets
+   the network session manager - a lobby's game would lose its session - and 8 rebinds the players to the controllers
+   signed in now (players_rebind_after_load), which took the bots off their machines */
+static void film_load(const unsigned char *buf, DWORD base, int mp)
 {
 	short bsp = (short)*(const long *)(buf + 0x1248);
-	DWORD t0 = GetTickCount();
+	DWORD t0 = GetTickCount(), flags = mp ? 0 : 0xc;
 	int ok = ((int (__attribute__((stdcall)) *)(short, int))(void *)game_structure_change)(bsp, 1) & 0xff;
-	((void (__attribute__((fastcall)) *)(DWORD))(void *)game_before_load)(0xc);
+	((void (__attribute__((fastcall)) *)(DWORD))(void *)game_before_load)(flags);
 	memcpy((void *)(ULONG_PTR)base, buf, FILM_STATE_SIZE);
-	((void (__attribute__((fastcall)) *)(DWORD))(void *)game_after_load)(0xc);
+	((void (__attribute__((fastcall)) *)(DWORD))(void *)game_after_load)(flags);
 	((void (__attribute__((fastcall)) *)(void))(void *)game_write_next_copy)();
 	h2n_log("film: the game state loaded at the map's start (BSP %d%s), %lu ms\n", bsp, ok ? "" : " - WARNING: its BSP change failed", (unsigned long)(GetTickCount() - t0));
 }
@@ -1516,27 +1566,66 @@ static void film_prune(void)
 		if (FILM_CALL(k_del_fn, "DeleteFileA")(path)) h2n_log("film: %s removed (recent_films_keep=%d)\n", names[k], g_film_keep);
 	}
 }
-/* a new film: its file, header and start's game state; the recorder's place put back to a file's start */
+/* a film's map: its scenario's file name (scenarios\\multi\\lockout\\lockout: lockout) */
+static const char *film_map_file(const BYTE *options)
+{
+	const char *path = (const char *)options + 0x1c, *map = strrchr(path, '\\');
+	return map ? map + 1 : path;
+}
+/* a new film: its file, header and start's game state; the recorder's place put back to a file's start. A multiplayer
+   film (the options' type 2) is named and headed by its variant instead of a difficulty (map=mp:<map> variant=<name>)
+   and keeps its options ('O', before the game state): its replay starts the same game - the map, the variant, the
+   players and bots on their machines and teams - from the main menu (pcopts.c h2n_theatre_start_options) */
 static void film_open(const BYTE *options, const unsigned char *state)
 {
 	static const char *const diffs[4] = { "easy", "normal", "heroic", "legendary" };
-	const char *path = (const char *)options + 0x1c, *map = strrchr(path, '\\');
-	int diff = *(const short *)(options + 0x12a);
-	char name[MAX_PATH], file[MAX_PATH];
+	const char *map = film_map_file(options);
+	int diff = *(const short *)(options + 0x12a), mp = *(const long *)options == 2, i;
+	char name[MAX_PATH], file[MAX_PATH], variant[40], tag[40];
+	unsigned ports = 0;
 	SYSTEMTIME now;
-	map = map ? map + 1 : path;
+	for (i = 0; i < 16; i++)
+	{	/* the local players' controller ports: the options' players (+0x2d4, 0xe4 each: +0 active, +4 the controller, +8
+		   the machine) on this machine (+0x2cd) - a replay reports them plugged in, so the game asks no one to reconnect */
+		const BYTE *p = options + 0x2d4 + i * 0xe4;
+		if (p[0] && !memcmp(p + 8, options + 0x2cd, 6)) ports |= 1u << (*(const long *)(p + 4) & 3);
+	}
+	if (!ports) ports = 1;
+	variant[0] = tag[0] = 0;
+	if (mp)
+	{	/* the variant's name (s_game_variant +4, 32 wide characters, at the options' +0x134): '_' for its spaces in the header,
+		   '-' in the file's name (whose '_' parts it) */
+		const unsigned short *w = (const unsigned short *)(options + 0x134 + 4);
+		int n = 0;
+		for (i = 0; i < 32 && w[i] && n < (int)sizeof(variant) - 1; i++)
+		{
+			unsigned c = w[i];
+			if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) { variant[n] = (char)c; tag[n] = (char)tolower((int)c); n++; }
+			else if (n && variant[n - 1] != '_') { variant[n] = '_'; tag[n] = '-'; n++; }
+		}
+		while (n && variant[n - 1] == '_') n--;
+		variant[n] = tag[n] = 0;
+		if (!n) { snprintf(variant, sizeof(variant), "Game"); snprintf(tag, sizeof(tag), "game"); }
+	}
 	GetLocalTime(&now);
-	snprintf(name, sizeof(name), "%04d-%02d-%02d_%02d-%02d-%02d_%s_%s.rec", now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond, map, diff >= 0 && diff < 4 ? diffs[diff] : "easy");
+	snprintf(name, sizeof(name), "%04d-%02d-%02d_%02d-%02d-%02d_%s_%s.rec", now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond, map, mp ? tag : diff >= 0 && diff < 4 ? diffs[diff] : "easy");
 	FILM_CALL(k_mkdir_fn, "CreateDirectoryA")(g_film_dir, NULL);
 	film_prune();
 	snprintf(file, sizeof(file), "%s\\%s", g_film_dir, name);
 	g_rec_file = h2n_real_fopen(file, "wb");
 	if (!g_rec_file) { h2n_log("film: %s cannot be written\n", file); return; }
-	fprintf(g_rec_file, "H2REC 2 map=%s diff=%d seed=%u sens=%g zoom=%g invert=%d hz=- fixedstep=0 interp=%d ticks=1 fxseed=1 sndseed=1 cam=0 film=1\n", map, diff, *(const unsigned *)(options + 0x10),
-		h2n_mouse_sensitivity(), h2n_mouse_zoom(), h2n_mouse_invert(), getenv("H2N_INTERP") ? atoi(getenv("H2N_INTERP")) : 1);
+	ts_set_pcs(4);
+	fprintf(g_rec_file, "H2REC 2 map=%s%s diff=%d seed=%u sens=%g zoom=%g invert=%d hz=- fixedstep=0 interp=%d ticks=1 fxseed=1 sndseed=1 cam=0 film=1 pcs=4 ports=%u%s%s\n", mp ? "mp:" : "", map, mp ? 0 : diff, *(const unsigned *)(options + 0x10),
+		h2n_mouse_sensitivity(), h2n_mouse_zoom(), h2n_mouse_invert(), getenv("H2N_INTERP") ? atoi(getenv("H2N_INTERP")) : 1, ports, mp ? " variant=" : "", mp ? variant : "");
 	g_rec_entries = 0; g_rec_seen = 0; g_rec_idle_from = 0; g_rec_last_check = ~0u; g_rec_last_tick = 0;
 	memset(g_q_prev, 0, sizeof(g_q_prev)); g_q_tick = 0;
 	memset(g_ts_prev, 0, sizeof(g_ts_prev)); g_ts_last_key = -TS_KEY_EVERY; g_ts_written = g_ts_bytes = 0;
+	if (mp)
+	{	/* the options its game started with */
+		unsigned char head[9];
+		head[0] = 'O'; put32(head + 1, 0); put32(head + 5, FILM_OPTIONS_SIZE);
+		rec_write(head, 9); rec_write(options, FILM_OPTIONS_SIZE);
+	}
 	{	/* the start's game state, compressed */
 		rtl_compress_fn compress = (rtl_compress_fn)film_ntdll("RtlCompressBuffer");
 		ULONG cap = FILM_STATE_SIZE + FILM_STATE_SIZE / 8 + 4096, got = 0;
@@ -1551,14 +1640,16 @@ static void film_open(const BYTE *options, const unsigned char *state)
 		head[0] = 'G'; put32(head + 1, FILM_STATE_SIZE); put32(head + 5, got);
 		rec_write(head, 9); rec_write(out, got);
 		fflush(g_rec_file);
-		h2n_log("film: recording %s (%s, difficulty %d): its start's game state %lu KB (compressed in %lu ms)\n", file, map, diff, (unsigned long)(got / 1024), (unsigned long)(GetTickCount() - t0));
+		if (mp) h2n_log("film: recording %s (multiplayer: %s, %s; ports %#x): its start's game state %lu KB (compressed in %lu ms)\n", file, map, variant, ports, (unsigned long)(got / 1024), (unsigned long)(GetTickCount() - t0));
+		else h2n_log("film: recording %s (%s, difficulty %d): its start's game state %lu KB (compressed in %lu ms)\n", file, map, diff, (unsigned long)(got / 1024), (unsigned long)(GetTickCount() - t0));
 		free(out);
 	}
 }
-static void __attribute__((stdcall)) film_map_started(const BYTE *options)
+/* a film's map has started (campaign: after campaign_on_map_started; multiplayer: after main_start_loaded_map, the same
+   point of main_change_map): a film begins, or a replayed film's start is loaded */
+static void film_started(const BYTE *options)
 {
 	DWORD base = *(volatile DWORD *)(0x4e3b60u + 0x2520);
-	((void (__attribute__((stdcall)) *)(const BYTE *))(void *)game_campaign_started)(options);
 	if (base < 0x10000u) return;
 	if (g_rec == 1 && g_film_armed)
 	{	/* (Recent Films looked at again: PC Options may have changed it since the last mission) */
@@ -1570,19 +1661,35 @@ static void __attribute__((stdcall)) film_map_started(const BYTE *options)
 		if (!g_film_state) g_film_state = (unsigned char *)malloc(FILM_STATE_SIZE);
 		if (!g_film_state) return;
 		memcpy(g_film_state, (void *)(ULONG_PTR)base, FILM_STATE_SIZE);
-		film_load(g_film_state, base);                      /* (over itself: the replay loads the same bytes the same way) */
+		film_load(g_film_state, base, *(const long *)options == 2);   /* (over itself: the replay loads the same bytes the same way) */
 		film_open(options, g_film_state);
+		g_film_type = *(const long *)options;
 		h2n_autotest_film_begin();
 	}
 	else if (g_rec == 2 && g_rp_film && g_film_state)
 	{	/* (the film's map only - its start, or a seek back's: the game goes on to the next level once a film is over, and
 		   the film's state loaded over that level's would be another map's memory) */
-		const char *path = (const char *)options + 0x1c, *map = strrchr(path, '\\');
-		map = map ? map + 1 : path;
-		if (_stricmp(map, g_rp_film_map)) { h2n_log("film: %s started, not the film's map (%s): its game state not loaded\n", map, g_rp_film_map); return; }
-		film_load(g_film_state, base);
+		const char *map = film_map_file(options), *want = g_rp_film_map;
+		int mp = !_strnicmp(want, "mp:", 3);
+		if (mp) want += 3;
+		if (_stricmp(map, want) || mp != (*(const long *)options == 2)) { h2n_log("film: %s started, not the film's map (%s): its game state not loaded\n", map, g_rp_film_map); return; }
+		film_load(g_film_state, base, mp);
 		h2n_autotest_film_begin();
 	}
+}
+static void __attribute__((stdcall)) film_map_started(const BYTE *options)
+{
+	((void (__attribute__((stdcall)) *)(const BYTE *))(void *)game_campaign_started)(options);
+	film_started(options);
+}
+/* main_change_map's call of main_start_loaded_map: a multiplayer map started (its game type 2) - a film of it. (Campaign
+   maps go on to campaign_on_map_started above, whose saved game a Resume loads first; the main menu's is no film.) */
+extern char game_start_loaded_map[] __asm__("?main_start_loaded_map@@YI_NPBUs_map_start_options_view@@@Z");
+static unsigned char __attribute__((fastcall)) film_map_loaded(const BYTE *options)
+{
+	unsigned char ok = ((unsigned char (__attribute__((fastcall)) *)(const BYTE *))(void *)game_start_loaded_map)(options);
+	if (ok && options && *(const long *)options == 2) film_started(options);
+	return ok;
 }
 /* (a film) the main loop's reverts and level restarts: what the pause menu (or a death, a script) asked for, carried
  * out between frames (main_loop_run_frame: main_perform_revert, main_perform_level_restart). Recorded as they happen
@@ -1666,6 +1773,8 @@ static void film_hook(void)
 	done = 1;
 	if (!call_redirect((BYTE *)game_main_change_map, 0x200, game_campaign_started, (void *)film_map_started))
 		h2n_log("film: WARNING: campaign_on_map_started's call not found in main_change_map: no films\n");
+	if (!call_redirect((BYTE *)game_main_change_map, 0x200, game_start_loaded_map, (void *)film_map_loaded))
+		h2n_log("film: WARNING: main_start_loaded_map's call not found in main_change_map: no multiplayer films\n");
 	if (!call_redirect((BYTE *)game_main_loop_frame, 0x100, game_pending_map_change, (void *)film_requests)
 		|| !call_redirect((BYTE *)game_main_loop_frame, 0x100, game_perform_revert, (void *)film_revert)
 		|| !call_redirect((BYTE *)game_main_loop_frame, 0x100, game_level_restart, (void *)film_level_restart))
@@ -2032,6 +2141,8 @@ static void rec_mouse(long *dx, long *dy)
 }
 /* (interp.c, the free camera) 1 a replay, 0 not, -1 not known yet */
 int __cdecl h2n_replaying(void) { return g_rec < 0 ? -1 : g_rec == 2; }
+/* (timing.c, the test stop: ExitProcess runs no atexit) the recording ended and closed as the program's close does */
+void __cdecl h2n_record_close(void) { rec_at_exit(); }
 /* (timing.c, every frame) the level over: the recording closed; a replay played to its end: 1 = stop the run */
 static int theatre_frame(void);
 int __cdecl h2n_record_frame(void)
@@ -2040,9 +2151,11 @@ int __cdecl h2n_record_frame(void)
 	{ int t = theatre_frame(); if (t == 2) return 1; if (t) return 0; }   /* (theatre in the menu: a film ending or the menu coming back; 2 the tests' films all played) */
 	if (g_rec <= 0 || g_rp_over) return g_rp_over;
 	if (g_rec == 1 && g_film_on && g_rec_file)
-	{	/* (a film) its campaign map gone - the menus, or a map of another kind: over, and no level ticks until the next */
+	{	/* (a film) its map gone - the menus (a multiplayer game's lobby), or a map of another kind: over, and no level ticks
+		   until the next */
 		const unsigned char *view = *(unsigned char *const *)0x4e6948u;
-		if (!view || *(const long *)(view + 8) != 1) { void __cdecl h2n_autotest_film_end(void); rec_end((int)g_rec_last_tick, "its campaign map is over"); g_rec_seen = 0; h2n_autotest_film_end(); return 0; }
+		if (!view || *(const long *)(view + 8) != (g_film_type ? g_film_type : 1))
+		{ void __cdecl h2n_autotest_film_end(void); rec_end((int)g_rec_last_tick, g_film_type == 2 ? "its multiplayer game is over" : "its campaign map is over"); g_rec_seen = 0; h2n_autotest_film_end(); return 0; }
 	}
 	tick = h2n_autotest_tick();
 	if (g_rec == 2 && g_ts_n) seek_poll(tick);
@@ -2076,6 +2189,7 @@ over:
 extern void __attribute__((stdcall)) game_main_menu_request(long reason) __asm__("?main_menu_request@@YGXJ@Z");
 void __cdecl h2n_playback_timing(int on);
 int __cdecl h2n_theatre_start_level(const char *map, int diff, unsigned seed);
+int __cdecl h2n_theatre_start_options(const unsigned char *options);
 void __cdecl h2n_theatre_level_over(void);
 int __cdecl h2n_theatre_ready(void);
 void *__cdecl gx_window_handle(void);
@@ -2092,6 +2206,7 @@ static void replay_reset(void)
 	g_rp_skipped = g_rp_reused = g_rp_checked = g_rp_off = g_rp_over = g_rp_off_tick = 0; g_rp_worst = 0.0f;
 	g_ts_n = g_ts_at = g_ts_used = g_ts_missed = 0; g_ts_cur_tick = -1;
 	g_rp_fxseed = g_rp_sndseed = g_rp_nocam = g_rp_film = 0; g_rp_film_map[0] = 0;
+	free(g_rp_options); g_rp_options = NULL; g_rp_ports = 0; g_rp_title[0] = 0;
 	g_rp_seed_n = g_rp_seed_at = 0; g_rp_req_n = g_rp_req_at = 0; g_film_allow = 0;
 	g_rec_seen = 0; g_rec_idle_from = 0; g_rec_last_check = ~0u; g_rec_last_tick = 0;
 	g_seek_target = -1; g_seek_restart = 0; g_seek_back = 0;
@@ -2117,12 +2232,15 @@ int __cdecl h2n_theatre_play(const char *path)
 	replay_reset();
 	replay_load(path);
 	if (g_rec != 2 || !g_rp_film || !g_film_state) { h2n_log("theatre: %s could not be loaded as a film\n", path); replay_reset(); g_rec = 1; return 0; }
+	if (!_strnicmp(map, "mp:", 3) && !g_rp_options) { h2n_log("theatre: %s is a multiplayer film without its game's options\n", path); replay_reset(); g_rec = 1; return 0; }
 	seek_hook();
 	h2n_playback_timing(1);
-	if (!h2n_theatre_start_level(map, diff, seed)) { h2n_log("theatre: %s's level could not be started\n", path); h2n_playback_timing(0); replay_reset(); g_rec = 1; return 0; }
+	if (!(g_rp_options ? h2n_theatre_start_options(g_rp_options) : h2n_theatre_start_level(map, diff, seed)))
+	{ h2n_log("theatre: %s's level could not be started\n", path); h2n_playback_timing(0); replay_reset(); g_rec = 1; return 0; }
 	snprintf(g_th_path, sizeof(g_th_path), "%s", path);
 	g_th_session = 1; g_th_menu_frames = 0;
-	h2n_log("theatre: playing %s (%s, difficulty %d): Esc or the controller's Back returns to the menu\n", path, map, diff);
+	if (g_rp_options) h2n_log("theatre: playing %s (multiplayer: %s): Esc or the controller's Back returns to the menu\n", path, g_rp_title);
+	else h2n_log("theatre: playing %s (%s, difficulty %d): Esc or the controller's Back returns to the menu\n", path, map, diff);
 	return 1;
 }
 /* the film over (its end, Esc or Back): the main menu asked for */
@@ -2218,7 +2336,7 @@ int __cdecl h2n_theatre_films(void)
 int __cdecl h2n_film_info(const char **map, int *diff)
 {
 	if (g_rec != 2 || !g_rp_end_tick) return 0;
-	if (map) *map = g_rp_film_map[0] ? g_rp_film_map : NULL;
+	if (map) *map = g_rp_title[0] ? g_rp_title : g_rp_film_map[0] ? g_rp_film_map : NULL;   /* (a multiplayer film: its title, difficulty -1) */
 	if (diff) *diff = g_th_diff;
 	return (int)g_rp_end_tick;
 }

@@ -877,6 +877,8 @@ static void h2n_settings_apply(void)
 		else if (!_stricmp(key, "dlss_preset")) setting("H2N_DLSS_PRESET", value);    /* (s10g) k, j (or default) */
 		else if (!_stricmp(key, "ps_direct")) setting("H2N_PSDIRECT", value);         /* PlayStation controllers read directly (hidpad.c): 1 (the default) or 0 */
 		else if (!_stricmp(key, "skip_intro")) setting("H2N_SKIPINTRO", value);
+		else if (!_stricmp(key, "bots")) setting("H2N_BOTS", value);                  /* (bots.c) computer players in each split screen multiplayer game, 0-15 */
+		else if (!_stricmp(key, "bots_skill")) setting("H2N_BOTS_SKILL", value);      /* (bots_sense.c) easy, normal (the default), heroic, legendary */
 		else if (!_stricmp(key, "network")) setting("H2N_XNET", value);
 		else if (!_stricmp(key, "network_peer")) setting("H2N_XNET_PEER", value);
 		else if (!_stricmp(key, "network_port")) setting("H2N_XNET_PORT", value);
@@ -1153,6 +1155,7 @@ int main(int argc, char **argv)
 	h2n_scrub_stack(0x100000);
 	if (h2n_unlock_wanted()) h2n_pacing_patch(1);      /* (s10u: a function now - Unlock Performance can change while the game runs) */
 	{ extern void h2n_pc_install(void); h2n_pc_install(); }   /* (s11a) Settings' PC Options (pcopts.c) */
+	{ extern void h2n_bots_install(void); h2n_bots_install(); }   /* (bots.c) computer players in split screen games (H2N_BOTS) */
 	{ extern void h2n_async_step_start(void); h2n_async_step_start(); }   /* (timing.c: the fixed step's code patching, now that main's is done) */
 	h2n_log("entering the game's entry function (retail 0x12190)\n");
 	game_main();
